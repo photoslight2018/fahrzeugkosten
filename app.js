@@ -36,6 +36,7 @@ const energyCats = v => state.categories.filter(c => c.unit && (v.drive === 'hyb
 const nf = (d, min = d) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: min, maximumFractionDigits: d });
 const eurF = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const eur = c => eurF.format(c / 100);
+const ct = c => nf(2).format(c) + '\u00a0ct';   // je km: ganze Cent wären zu grob
 const km = n => nf(0).format(n) + '\u00a0km';
 const count = (n, w) => `${n} ${w}${n === 1 ? '' : 'en'}`;
 const deDate = d => d.split('-').reverse().join('.');
@@ -140,7 +141,7 @@ function overview(v, list) {
   const top = Math.max(1, ...cats.map(c => c[1]));
   return `<div class="card"><span class="muted">Gesamtkosten ${periodName(p)}</span><div class="big">${eur(t.total)}</div>${futureNote(list, p)}
       <dl class="facts">${energyFacts(v, list, p.from, p.to, true).map(x => x.html).join('')}${amountFacts(v, list, p)}
-      <div><dt>Gesamtkosten pro km</dt><dd>${d.centsPerKm == null ? '–' : eur(d.centsPerKm)}<small>${d.km ? `${km(d.km)}, ${deDate(d.from)} – ${deDate(d.to)}${d.provisional ? '<br>teils vorläufig' : ''}` : 'Keine km-Stände im Zeitraum'}</small></dd></div></dl></div>
+      <div><dt>Gesamtkosten pro km</dt><dd>${d.centsPerKm == null ? '–' : ct(d.centsPerKm)}<small>${d.km ? `${km(d.km)}, ${deDate(d.from)} – ${deDate(d.to)}${d.provisional ? '<br>teils vorläufig' : ''}` : 'Keine km-Stände im Zeitraum'}</small></dd></div></dl></div>
     <h2>Kostenstellen</h2><div class="card">${cats.map(([c, x]) => `<button class="cat" data-act="cat" data-id="${esc(c.id)}"><span><span>${esc(c.name)}</span><span class="num">${eur(x)}${t.total ? ` <span class="muted">${nf(0).format(x / t.total * 100)} %</span>` : ''}</span></span>
       <span class="track">${x ? `<i style="width:${x / top * 100}%"></i>` : ''}</span></button>`).join('')}</div>${trend(list, p)}`;
 }
@@ -209,7 +210,7 @@ function compare(v, list) {
       ${running.length ? `<p class="muted">Zeitraum ${running.join(' und ')} läuft noch, die Kosten sind also unvollständig.</p>` : ''}
       <table>${head}<tbody>${cats.map(c => row(c.name, a.t.byCat[c.id] ?? 0, b.t.byCat[c.id] ?? 0)).join('')}${row('Gesamt', a.t.total, b.t.total, eur, 'total')}</tbody></table></div>
     ${cats.length ? `<div class="card">${cats.map(c => `<div class="cat"><span><span>${esc(c.name)}</span></span>${[a, b].map((q, i) => `<span class="track ${i ? 'b' : ''}">${q.t.byCat[c.id] ? `<i style="width:${q.t.byCat[c.id] / top * 100}%"></i>` : ''}</span>`).join('')}</div>`).join('')}</div>` : ''}
-    <h2>Verbrauch und Strecke</h2><div class="card"><table>${head}<tbody>${use}${row('Gefahrene km', a.d.km || null, b.d.km || null, n => nf(0).format(n), 'neutral')}${row('Kosten pro km', a.d.centsPerKm, b.d.centsPerKm)}</tbody></table></div>`;
+    <h2>Verbrauch und Strecke</h2><div class="card"><table>${head}<tbody>${use}${row('Gefahrene km', a.d.km || null, b.d.km || null, n => nf(0).format(n), 'neutral')}${row('Kosten pro km', a.d.centsPerKm, b.d.centsPerKm, ct, '', 0.01)}</tbody></table></div>`;
 }
 
 /* ---------- Einstellungen ---------- */
