@@ -39,10 +39,25 @@ test('Reihe summiert zur Gesamtsumme, auch in Jahren', () => {
 const f = (date, odo, qty, cents, full = true) => e({ categoryId: 'fuel', date, odo, qty, cents, full });
 test('Spritkosten je 100 km, Teiltankung zählt mit', () => {
   const list = [f('2026-01-01', 1000, 50, 9000), f('2026-01-10', 1300, 10, 2000, false), f('2026-02-01', 2000, 60, 10000)];
-  const s = c.energyStats(list, 'fuel', '2026-01-01', '2026-12-31');
+  const s = c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31');
   assert.equal(s.km, 1000); assert.equal(s.per100, 1200); assert.ok(Math.abs(s.qtyPer100 - 7) < 1e-9);
-  assert.equal(c.energyStats(list.slice(0, 2), 'fuel', '2026-01-01', '2026-12-31').per100, null);
-  assert.equal(c.energyStats(list, 'fuel', '2026-01-01', '2026-01-31').per100, null);
+  assert.equal(c.energyStats({}, list.slice(0, 2), 'fuel', '2026-01-01', '2026-12-31').per100, null);
+  assert.equal(c.energyStats({}, list, 'fuel', '2026-01-01', '2026-01-31').per100, null);
+});
+test('Fehlende km-Stände werden nach Datum zwischen bekannten geschätzt', () => {
+  const v = { startKm: 1000, startDate: '2026-01-01' };
+  const list = [f('2026-01-01', null, 50, 9000), f('2026-01-11', null, 30, 6000), f('2026-01-21', 3000, 60, 12000), f('2026-02-10', null, 40, 8000)];
+  const st = (...a) => c.energyStats(v, list, 'fuel', ...a);
+  assert.deepEqual([st('2026-01-01', '2026-01-15').km, st('2026-01-01', '2026-01-15').per100, st('2026-01-01', '2026-01-15').estimated], [1000, 600, true]);
+  assert.equal(st('2026-01-01', '2026-12-31').km, 2000);
+  assert.equal(st('2026-02-01', '2026-02-28').per100, null); // nach dem letzten bekannten Stand
+  list.push(e({ date: '2026-03-02', categoryId: 'service', odo: 5000 })); // auch andere Buchungen liefern Stände
+  assert.equal(st('2026-02-01', '2026-02-28').km, 1000);
+});
+test('Zwei Tankungen am selben Tag ohne km-Stand verlieren keine Menge', () => {
+  const list = [f('2026-01-01', 1000, 50, 1), f('2026-01-11', null, 20, 2000), f('2026-01-11', null, 10, 1000), f('2026-01-21', 2000, 40, 4000)];
+  const s = c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31');
+  assert.equal(s.km, 1000); assert.equal(s.qty, 70); assert.equal(s.cents, 7000);
 });
 test('Gesamtmenge zählt alle Tankungen im Zeitraum', () => {
   const list = [f('2026-01-01', 1000, 50, 1), f('2026-01-10', null, 10.5, 1, false), f('2026-02-01', 2000, 60, 1), e({ date: '2026-01-05' })];

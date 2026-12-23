@@ -88,10 +88,10 @@ function installHint() {
 }
 function energyFacts(v, list, from, to) {
   return energyCats(v).map(c => {
-    const s = C.energyStats(list, c.id, from, to);
+    const s = C.energyStats(v, list, c.id, from, to);
     return { c, s, html: `<div><dt>${esc(c.name)}kosten pro 100 km</dt><dd>${s.per100 == null ? '–' : eur(s.per100)}<small>${s.per100 == null
-      ? `Dafür fehlen zwei ${c.id === 'power' ? 'Vollladungen' : 'Volltankungen'} mit km-Stand`
-      : `${nf(1).format(s.qtyPer100)} ${c.unit}/100 km`}</small></dd></div>` };
+      ? `Zu wenig ${c.id === 'power' ? 'Vollladungen' : 'Volltankungen'} oder km-Stände`
+      : `${nf(1).format(s.qtyPer100)} ${c.unit}/100 km${s.estimated ? '<br>km teils geschätzt' : ''}`}</small></dd></div>` };
   });
 }
 function amountFacts(v, list, p, small) {
@@ -124,7 +124,7 @@ function viewVehicle(v) {
   app.innerHTML = `<a class="link back" href="#/">‹ Fahrzeuge</a>
     <div class="bar"><div><h1>${esc(v.name)}</h1><span class="muted">${esc(v.plate)}</span></div><button class="link" data-act="vehicle" data-id="${esc(v.id)}">Bearbeiten</button></div>
     <div class="seg">${tab('overview', 'Kosten')}${tab('entries', 'Buchungen')}${tab('compare', 'Vergleich')}</div>
-    ${ui.tab === 'compare' ? compare(v, list) : periodPicker('period', 'Zeitraum') + (ui.tab === 'entries' ? bookings(list) : overview(v, list))}
+    ${ui.tab === 'compare' ? compare(v, list) : periodPicker('period', 'Zeitraum') + (ui.tab === 'entries' ? bookings(v, list) : overview(v, list))}
     <button class="btn fab" data-act="entry">Kosten eintragen</button>`;
 }
 // Der laufende Monat ist die Grenze für verteilte und wiederkehrende Kosten.
@@ -153,7 +153,8 @@ function trend(list, p) {
     <details><summary>Als Tabelle anzeigen</summary><table><tbody>${data.map(d => `<tr><td>${keyName(d.key)}</td><td>${eur(d.cents)}</td></tr>`).join('')}</tbody></table></details></div>`;
 }
 
-function bookings(list) {
+function bookings(v, list) {
+  const known = C.readings(v, list);
   const p = ui.period, cat = category(ui.cat), src = cat ? list.filter(e => e.categoryId === cat.id) : list;
   const desc = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.odo ?? 0) - (a.odo ?? 0);
   const inP = [], planned = [];
@@ -166,7 +167,8 @@ function bookings(list) {
     const k = category(e.categoryId), info = [deDate(e.date)];
     if (e.interval !== 'once') info.push(`${eur(e.cents)} ${C.INTERVALS[e.interval].label.toLowerCase()}${e.spread ? ', verteilt' : ''}`);
     if (e.qty) info.push(`${nf(2, 0).format(e.qty)} ${k.unit}`, `${nf(3).format(e.unitPrice ?? e.cents / 100 / e.qty)} €/${k.unit}`);
-    if (e.odo != null) info.push(km(e.odo));
+    const at = e.odo != null || e.qty ? C.estimateOdo(known, e) : null;
+    if (at) info.push((at.estimated ? 'ca. ' : '') + km(at.odo));
     return `<button class="row" data-act="entry" data-id="${esc(e.id)}"><span>${esc(k.name)}<span class="muted">${info.join(' · ')}</span>${e.note ? `<span class="muted">${esc(e.note)}</span>` : ''}</span><span class="num">${eur(c)}</span></button>`;
   };
   const block = l => `<div class="list">${l.sort((a, b) => desc(a[0], b[0])).map(row).join('')}</div>`;
@@ -193,7 +195,7 @@ function compare(v, list) {
   };
   const head = '<thead><tr><th></th><th><span class="key"></span>A</th><th><span class="key b"></span>B</th><th>Differenz</th></tr></thead>';
   const use = energyCats(v).map(c => {
-    const [x, y] = [a, b].map(q => C.energyStats(list, c.id, q.p.from, q.p.to));
+    const [x, y] = [a, b].map(q => C.energyStats(v, list, c.id, q.p.from, q.p.to));
     return row(`${c.name}kosten pro 100 km`, x.per100, y.per100) + row(`${c.unit} pro 100 km`, x.qtyPer100, y.qtyPer100, n => nf(1).format(n), '', 0.1);
   }).join('');
   const delta = a.t.total - b.t.total;
@@ -323,7 +325,7 @@ function entryForm(vid, id) {
     <label class="field" data-energy>Preisangabe<select name="mode">${options([['total', 'Gesamtbetrag'], ['unit', 'Preis pro Einheit']], byUnit ? 'unit' : 'total')}</select></label>
     <div class="two"><div data-unit>${field('Preis', 'price', `value="${asInput(d.unitPrice, 3)}" inputmode="decimal"`)}</div><div data-total>${field('Betrag in €', 'amount', `value="${d.cents == null ? '' : asInput(d.cents / 100)}" inputmode="decimal" placeholder="0,00"`)}</div>${field('Datum', 'date', `type="date" value="${d.date}"`)}</div>
     <div data-energy>${field('Menge', 'qty', `value="${asInput(d.qty)}" inputmode="decimal"`)}<p class="muted field" data-calc aria-live="polite"></p></div>
-    <div data-once>${field('Kilometerstand', 'odo', `value="${asInput(d.odo, 0)}" inputmode="numeric" ${last != null ? `placeholder="zuletzt ${nf(0).format(last)}"` : ''}`)}</div>
+    <div data-once>${field('Kilometerstand (optional)', 'odo', `value="${asInput(d.odo, 0)}" inputmode="numeric" ${last != null ? `placeholder="zuletzt ${nf(0).format(last)}"` : ''}`)}<p class="muted field" data-energy>Leer lassen geht: Der Stand wird dann zwischen den bekannten km-Ständen geschätzt, sobald ein späterer eingetragen ist.</p></div>
     <label class="check" data-energy><input type="checkbox" name="full" ${d.full ? 'checked' : ''}><span></span></label>
     <div data-other><label class="field">Rhythmus<select name="interval">${options(Object.entries(C.INTERVALS).map(([k, x]) => [k, x.label]), d.interval)}</select></label></div>
     <div data-spread><label class="check"><input type="checkbox" name="spread" ${d.spread ? 'checked' : ''}><span>Gleichmäßig auf die Monate verteilen</span></label><p class="muted" data-hint></p></div>

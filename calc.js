@@ -108,19 +108,30 @@ export function series(entries, from, to, today) {
 /* ---------- Kilometer und Verbrauch ---------- */
 const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.odo ?? 0) - (b.odo ?? 0);
 
+// Kilometerstand einer Buchung: eingetragen oder, falls leer, nach Datum gleichmäßig
+// zwischen den bekannten Ständen geschätzt. Außerhalb der bekannten Stände: null.
+export function estimateOdo(known, e) {
+  if (e.odo != null) return { odo: e.odo, estimated: false };
+  if (!known.length || e.date < known[0].date || e.date > known.at(-1).date) return null;
+  return { odo: odoAt(known, e.date), estimated: true };
+}
+
 // Volltank-zu-Volltank: Alles, was nach einer Volltankung bis einschließlich der
 // nächsten getankt wurde, gehört zur Strecke dazwischen. Der Abschnitt zählt zu
 // dem Zeitraum, in dem er endet.
-export function energyStats(entries, categoryId, from, to) {
+export function energyStats(vehicle, entries, categoryId, from, to) {
+  const known = readings(vehicle, entries);
   let start = null, qty = 0, cents = 0;
-  const r = { km: 0, qty: 0, cents: 0, segments: 0, per100: null, qtyPer100: null };
+  const r = { km: 0, qty: 0, cents: 0, segments: 0, estimated: false, per100: null, qtyPer100: null };
   for (const e of entries.filter(e => e.categoryId === categoryId && e.qty > 0).sort(byDate)) {
     qty += e.qty; cents += e.cents;
-    if (!e.full || e.odo == null) continue;
-    if (start != null && e.odo > start && e.date >= from && e.date <= to) {
-      r.km += e.odo - start; r.qty += qty; r.cents += cents; r.segments++;
+    const at = e.full ? estimateOdo(known, e) : null;
+    if (!at || start && at.odo <= start.odo) continue;   // ohne Strecke zählt die Menge zum nächsten Abschnitt
+    if (start && e.date >= from && e.date <= to) {
+      r.km += at.odo - start.odo; r.qty += qty; r.cents += cents; r.segments++;
+      r.estimated ||= at.estimated || start.estimated;
     }
-    start = e.odo; qty = 0; cents = 0;
+    start = at; qty = 0; cents = 0;
   }
   if (r.km) { r.per100 = r.cents / r.km * 100; r.qtyPer100 = r.qty / r.km * 100; }
   return r;
@@ -163,7 +174,7 @@ export function distance(vehicle, entries, from, to, today) {
   let centsPerKm = totals(entries.filter(e => !energyIds.includes(e.categoryId)), addDays(a, 1), b, today).total / km;
   for (const id of energyIds) {
     if (!entries.some(e => e.categoryId === id)) continue;
-    const s = energyStats(entries, id, from, to);
+    const s = energyStats(vehicle, entries, id, from, to);
     centsPerKm = s.per100 == null || centsPerKm == null ? null : centsPerKm + s.per100 / 100;
   }
   return { km, centsPerKm, from: addDays(a, 1), to: b };
