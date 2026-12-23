@@ -123,7 +123,13 @@ export function fillDistances(vehicle, entries, categoryId) {
   };
   for (const r of known.slice(1)) {
     const list = open.filter(e => e.date <= r.date);
-    if (!list.length || r.odo <= start.odo) continue;   // ohne Tankung zählt die Strecke zum nächsten Abschnitt
+    if (r.odo <= start.odo) {   // gleicher Stand noch einmal: keine Strecke, die Zählung beginnt hier neu
+      for (const e of list) out.set(e.id, { km: 0, odo: start.odo, provisional: false });
+      open = open.filter(e => e.date > r.date);
+      start = r;
+      continue;
+    }
+    if (!list.length) continue;   // ohne Tankung zählt die Strecke zum nächsten Abschnitt
     rate = (r.odo - start.odo) / list.reduce((s, e) => s + e.qty, 0);
     assign(list, false);
     open = open.filter(e => e.date > r.date);
@@ -160,7 +166,7 @@ export function fillStats(vehicle, entries, categoryId, from, to) {
   const r = { km: 0, qty: 0, cents: 0, provisional: false, per100: null, qtyPer100: null };
   for (const e of entries) {
     const d = dist.get(e.id);
-    if (!d || e.date < from || e.date > to) continue;
+    if (!d?.km || e.date < from || e.date > to) continue;
     r.km += d.km; r.qty += e.qty; r.cents += e.cents;
     r.provisional ||= d.provisional;
   }
@@ -190,15 +196,30 @@ function odoAt(list, date) {
   return a.odo + (b.odo - a.odo) * (dayNumber(date) - dayNumber(a.date)) / (dayNumber(b.date) - dayNumber(a.date));
 }
 
-// Gefahrene Kilometer im Zeitraum, zwischen den eingetragenen km-Ständen nach Datum geschätzt.
-// complete: Der ganze Zeitraum liegt zwischen eingetragenen km-Ständen.
+// Alle km-Stände: eingetragene und die je Tankung berechneten. Bei Plug-in-Hybriden nur die
+// eingetragenen, weil Sprit- und Strommenge dort verschiedene Stände ergeben würden.
+function allReadings(vehicle, entries) {
+  const real = readings(vehicle, entries), days = new Map(real.map(r => [r.date, r.odo]));
+  const ids = DEFAULT_CATEGORIES.filter(c => c.unit && entries.some(e => e.categoryId === c.id && e.qty > 0)).map(c => c.id);
+  if (ids.length === 1) {
+    const dist = fillDistances(vehicle, entries, ids[0]), realDays = new Set(days.keys());
+    for (const e of entries) {
+      const d = dist.get(e.id);
+      if (d && !realDays.has(e.date)) days.set(e.date, Math.max(d.odo, days.get(e.date) ?? 0));
+    }
+  }
+  return { list: [...days].map(([date, odo]) => ({ date, odo })).sort(byDate), lastReal: real.at(-1)?.date };
+}
+
+// Gefahrene Kilometer im Zeitraum. Liegt eine Grenze zwischen zwei km-Ständen, wird nach Datum geschätzt.
+// complete: Der ganze Zeitraum liegt zwischen bekannten km-Ständen.
 function driven(vehicle, entries, from, to) {
-  const list = readings(vehicle, entries);
+  const { list, lastReal } = allReadings(vehicle, entries);
   if (list.length < 2) return null;
   const a = max(addDays(from, -1), list[0].date), b = min(to, list.at(-1).date);
   if (a >= b) return null;
   const km = odoAt(list, b) - odoAt(list, a);
-  return km > 0 ? { km, complete: list[0].date <= from && b === to, from: max(from, addDays(a, 1)), to: b } : null;
+  return km > 0 ? { km, complete: list[0].date <= from && b === to, provisional: b > lastReal, from: max(from, addDays(a, 1)), to: b } : null;
 }
 
 // Ist die Strecke für den ganzen Zeitraum bekannt, gilt schlicht: Kosten bzw. Menge im
@@ -209,7 +230,7 @@ export function energyStats(vehicle, entries, categoryId, from, to) {
   if (!d?.complete) return { ...fillStats(vehicle, entries, categoryId, from, to), byAmount: true };
   const list = entries.filter(e => e.categoryId === categoryId && e.qty > 0 && e.date >= from && e.date <= to);
   const qty = list.reduce((s, e) => s + e.qty, 0), cents = sum(list);
-  return { km: d.km, qty, cents, provisional: false, byAmount: false,
+  return { km: d.km, qty, cents, provisional: d.provisional, byAmount: false,
     per100: list.length ? cents / d.km * 100 : null, qtyPer100: list.length ? qty / d.km * 100 : null };
 }
 

@@ -140,7 +140,7 @@ function overview(v, list) {
   const top = Math.max(1, ...cats.map(c => c[1]));
   return `<div class="card"><span class="muted">Gesamtkosten ${periodName(p)}</span><div class="big">${eur(t.total)}</div>${futureNote(list, p)}
       <dl class="facts">${energyFacts(v, list, p.from, p.to, true).map(x => x.html).join('')}${amountFacts(v, list, p)}
-      <div><dt>Gesamtkosten pro km</dt><dd>${d.centsPerKm == null ? '–' : eur(d.centsPerKm)}<small>${d.km ? `${km(d.km)}, ${deDate(d.from)} – ${deDate(d.to)}` : 'Keine km-Stände im Zeitraum'}</small></dd></div></dl></div>
+      <div><dt>Gesamtkosten pro km</dt><dd>${d.centsPerKm == null ? '–' : eur(d.centsPerKm)}<small>${d.km ? `${km(d.km)}, ${deDate(d.from)} – ${deDate(d.to)}${d.provisional ? '<br>teils vorläufig' : ''}` : 'Keine km-Stände im Zeitraum'}</small></dd></div></dl></div>
     <h2>Kostenstellen</h2><div class="card">${cats.map(([c, x]) => `<button class="cat" data-act="cat" data-id="${esc(c.id)}"><span><span>${esc(c.name)}</span><span class="num">${eur(x)}${t.total ? ` <span class="muted">${nf(0).format(x / t.total * 100)} %</span>` : ''}</span></span>
       <span class="track">${x ? `<i style="width:${x / top * 100}%"></i>` : ''}</span></button>`).join('')}</div>${trend(list, p)}`;
 }
@@ -157,7 +157,7 @@ function trend(list, p) {
 
 function bookings(v, list) {
   const p = ui.period, cat = category(ui.cat), src = cat ? list.filter(e => e.categoryId === cat.id) : list;
-  const desc = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.odo ?? 0) - (a.odo ?? 0);
+  const desc = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.odo ?? b.odoCalc ?? 0) - (a.odo ?? a.odoCalc ?? 0);
   const inP = [], planned = [];
   for (const e of src) {
     const ps = C.postings(e, p.from, p.to);
