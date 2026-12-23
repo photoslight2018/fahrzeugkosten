@@ -210,7 +210,12 @@ function viewSettings() {
       <p class="muted">Letzte Sicherung: ${state.lastBackup ? deDate(state.lastBackup) : 'noch keine'}</p>
       <button class="btn" data-act="backup">Sicherung erstellen</button><button class="btn sec" data-act="restore">Sicherung einlesen</button>
       <input type="file" id="file" accept=".json,application/json" hidden></div>
-    <h2>Excel</h2><div class="card"><p style="margin-top:0">Alle Buchungen als CSV-Tabelle, eine Zeile pro Zahlung.</p><button class="btn sec" data-act="csv">CSV exportieren</button></div>`;
+    <h2>Excel</h2><div class="card"><p style="margin-top:0">Alle Buchungen als CSV-Tabelle, eine Zeile pro Zahlung.</p><button class="btn sec" data-act="csv">CSV exportieren</button></div>
+    <h2>App-Version</h2><div class="card"><p style="margin-top:0">Installiert: Version <span id="version">–</span></p><button class="btn sec" data-act="update">Nach Update suchen</button></div>`;
+  globalThis.caches?.keys().then(ks => {
+    const n = Math.max(...ks.filter(k => k.startsWith('fahrzeugkosten-')).map(k => +k.split('-')[1]));
+    if (n > 0 && $('#version')) $('#version').textContent = n;
+  }).catch(() => {});
 }
 async function exportFile(name, type, text) {
   const file = new File([text], name, { type });
@@ -398,6 +403,13 @@ const actions = {
   },
   csv: () => exportFile(`fahrzeugkosten-${now()}.csv`, 'text/csv', C.toCsv(state)),
   restore: () => $('#file').click(),
+  update: async () => {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (!reg) return toast('Updates sind hier nicht möglich. Bitte die App neu öffnen.');
+    toast('Suche nach Update …');
+    try { await reg.update(); } catch { return toast('Keine Verbindung. Bitte später noch einmal versuchen.'); }
+    toast(reg.installing || reg.waiting ? 'Neue Version wird geladen …' : 'Du hast die neueste Version.');
+  },
 };
 app.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) actions[b.dataset.act](b.dataset); });
 app.addEventListener('change', e => {
@@ -417,10 +429,24 @@ addEventListener('hashchange', () => { if (sheet.open) sheet.close(); ui.tab = '
 // Nach längerer Pause neu zeichnen, damit Datum und automatische Buchungen stimmen.
 let drawn = now();
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden || drawn === now()) return;
+  if (document.hidden) return;
+  checkUpdate();
+  if (drawn === now()) return;
   drawn = now();
   if (!sheet.open) render();
 });
 render();
 navigator.storage?.persist?.().catch(() => {});
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+
+/* ---------- Updates ---------- */
+// iOS holt die App oft nur zurück, statt sie neu zu starten. Deshalb bei jeder Rückkehr nachsehen.
+function checkUpdate() { navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}); }
+if (navigator.serviceWorker) {
+  let updating = !!navigator.serviceWorker.controller;   // beim allerersten Start nicht neu laden
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!updating) { updating = true; return; }
+    // Ein offenes Formular nicht verwerfen, sondern erst nach dem Schließen neu laden.
+    sheet.open ? sheet.addEventListener('close', () => location.reload(), { once: true }) : location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+}
