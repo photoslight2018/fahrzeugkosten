@@ -198,6 +198,7 @@ export function normalizeState(raw) {
       id: id(e.id), vehicleId: e.vehicleId, categoryId: e.categoryId, date: e.date, cents: e.cents, note: str(e.note),
       interval: Object.hasOwn(INTERVALS, e.interval) ? e.interval : 'once', spread: !!e.spread,
       until: isDate(e.until) ? e.until : null, qty: num(e.qty), odo: num(e.odo), full: !!e.full,
+      unitPrice: num(e.unitPrice), // € je l bzw. kWh, null = Gesamtbetrag eingegeben
     };
   });
   return { version: 1, vehicles, categories, entries, lastBackup: isDate(raw.lastBackup) ? raw.lastBackup : null };

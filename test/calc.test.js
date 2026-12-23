@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../calc.js';
 const T = '2026-06-15';
-const e = o => ({ id: 'e' + Math.random(), vehicleId: 'v', categoryId: 'insurance', date: '2026-01-01', cents: 60000, note: '', interval: 'once', spread: false, until: null, qty: null, odo: null, full: false, ...o });
+const e = o => ({ id: 'e' + Math.random(), vehicleId: 'v', categoryId: 'insurance', date: '2026-01-01', cents: 60000, note: '', interval: 'once', spread: false, until: null, qty: null, odo: null, full: false, unitPrice: null, ...o });
 const tot = (x, a, b, t = T) => c.totals([x], a, b, t).total;
 
 test('Jahreszahlung verteilt', () => {
@@ -64,6 +64,13 @@ test('Zahleneingabe', () => {
   assert.equal(p('1.234,56'), 1234.56); assert.equal(p('12.5'), 12.5); assert.equal(p('1.234'), 1234);
   assert.equal(p('123.456', 0), 123456); assert.equal(p('45,'), 45); assert.equal(p('abc'), null);
   assert.equal(p('1,2,3'), null); assert.equal(p('-5'), null); assert.equal(p(''), null);
+});
+test('Literpreis mit drei Nachkommastellen, alte Sicherung ohne Literpreis', () => {
+  assert.equal(c.parseNumber('1,759', 3), 1.759); assert.equal(c.parseNumber('1.759', 3), 1.759);
+  const s = c.emptyState(), old = e({ id: 'x' }); delete old.unitPrice;
+  s.vehicles.push({ id: 'v', name: 'A' }); s.entries.push(old);
+  assert.equal(c.normalizeState(s).entries[0].unitPrice, null);
+  old.unitPrice = 1.759; assert.equal(c.normalizeState(s).entries[0].unitPrice, 1.759);
 });
 test('Datum prüfen', () => { assert.ok(c.isDate('2024-02-29')); assert.ok(!c.isDate('2025-02-29')); });
 test('Sicherung: Rundreise und Ablehnung', () => {
