@@ -108,36 +108,45 @@ export function series(entries, from, to, today) {
 /* ---------- Kilometer und Verbrauch ---------- */
 const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.odo ?? 0) - (b.odo ?? 0);
 
-// Kilometerstand einer Buchung: eingetragen oder, falls leer, nach Datum gleichmäßig
-// zwischen den bekannten Ständen geschätzt. Außerhalb der bekannten Stände: null.
-export function estimateOdo(known, e) {
-  if (e.odo != null) return { odo: e.odo, estimated: false };
-  if (!known.length || e.date < known[0].date || e.date > known.at(-1).date) return null;
-  return { odo: odoAt(known, e.date), estimated: true };
+// Ordnet jeder Tankung ihre Strecke zu: Kilometer zwischen zwei bekannten Ständen geteilt
+// durch die dazwischen getankte Menge ergibt km je Einheit; mal eigener Menge = Strecke.
+// Die Tankung am Tag des ersten Standes ist der Ausgangspunkt, die am Tag des späteren zählt mit.
+// Tankungen nach dem letzten Stand rechnen vorläufig mit dem zuletzt ermittelten Verbrauch.
+export function fillDistances(vehicle, entries, categoryId) {
+  const known = readings(vehicle, entries), out = new Map();
+  if (!known.length) return out;
+  let start = known[0], rate = null;
+  let open = entries.filter(e => e.categoryId === categoryId && e.qty > 0 && e.date > start.date).sort(byDate);
+  const assign = (list, provisional) => {
+    let odo = start.odo;
+    for (const e of list) { odo += e.qty * rate; out.set(e.id, { km: e.qty * rate, odo, provisional }); }
+  };
+  for (const r of known.slice(1)) {
+    const list = open.filter(e => e.date <= r.date);
+    if (!list.length || r.odo <= start.odo) continue;   // ohne Tankung zählt die Strecke zum nächsten Abschnitt
+    rate = (r.odo - start.odo) / list.reduce((s, e) => s + e.qty, 0);
+    assign(list, false);
+    open = open.filter(e => e.date > r.date);
+    start = r;
+  }
+  if (rate) assign(open, true);
+  return out;
 }
 
-// Volltank-zu-Volltank: Alles, was nach einer Volltankung bis einschließlich der
-// nächsten getankt wurde, gehört zur Strecke dazwischen. Der Abschnitt zählt zu
-// dem Zeitraum, in dem er endet.
 export function energyStats(vehicle, entries, categoryId, from, to) {
-  const known = readings(vehicle, entries);
-  let start = null, qty = 0, cents = 0;
-  const r = { km: 0, qty: 0, cents: 0, segments: 0, estimated: false, per100: null, qtyPer100: null };
-  for (const e of entries.filter(e => e.categoryId === categoryId && e.qty > 0).sort(byDate)) {
-    qty += e.qty; cents += e.cents;
-    const at = e.full ? estimateOdo(known, e) : null;
-    if (!at || start && at.odo <= start.odo) continue;   // ohne Strecke zählt die Menge zum nächsten Abschnitt
-    if (start && e.date >= from && e.date <= to) {
-      r.km += at.odo - start.odo; r.qty += qty; r.cents += cents; r.segments++;
-      r.estimated ||= at.estimated || start.estimated;
-    }
-    start = at; qty = 0; cents = 0;
+  const dist = fillDistances(vehicle, entries, categoryId);
+  const r = { km: 0, qty: 0, cents: 0, provisional: false, per100: null, qtyPer100: null };
+  for (const e of entries) {
+    const d = dist.get(e.id);
+    if (!d || e.date < from || e.date > to) continue;
+    r.km += d.km; r.qty += e.qty; r.cents += e.cents;
+    r.provisional ||= d.provisional;
   }
   if (r.km) { r.per100 = r.cents / r.km * 100; r.qtyPer100 = r.qty / r.km * 100; }
   return r;
 }
 
-// Gesamte getankte bzw. geladene Menge im Zeitraum, auch Teiltankungen.
+// Gesamte getankte bzw. geladene Menge im Zeitraum.
 export function energyAmount(entries, categoryId, from, to) {
   const list = entries.filter(e => e.categoryId === categoryId && e.qty > 0 && e.date >= from && e.date <= to);
   return { qty: list.reduce((s, e) => s + e.qty, 0), count: list.length };
@@ -160,7 +169,7 @@ function odoAt(list, date) {
 }
 
 // Gefahrene Kilometer im Zeitraum (zwischen Kilometerständen linear geschätzt).
-// Kosten je km: Energiekosten kommen aus den Volltank-Abschnitten, sonst würde eine
+// Kosten je km: Energiekosten kommen aus den Verbrauchs-Abschnitten, sonst würde eine
 // ganze Tankfüllung auf wenige Kilometer umgelegt. Übrige Kosten zählen nur aus den
 // Tagen, für die Kilometer bekannt sind.
 export function distance(vehicle, entries, from, to, today) {
@@ -214,7 +223,7 @@ export function normalizeState(raw) {
     return {
       id: id(e.id), vehicleId: e.vehicleId, categoryId: e.categoryId, date: e.date, cents: e.cents, note: str(e.note),
       interval: Object.hasOwn(INTERVALS, e.interval) ? e.interval : 'once', spread: !!e.spread,
-      until: isDate(e.until) ? e.until : null, qty: num(e.qty), odo: num(e.odo), full: !!e.full,
+      until: isDate(e.until) ? e.until : null, qty: num(e.qty), odo: num(e.odo),
       unitPrice: num(e.unitPrice), // € je l bzw. kWh, null = Gesamtbetrag eingegeben
     };
   });
@@ -236,9 +245,9 @@ export function toCsv(state, today = todayIso()) {
     const end = e.interval === 'once' ? e.date : today;
     for (const p of postings({ ...e, spread: false }, e.date, end, today)) rows.push([p.date, [
       deDate(p.date), v.name, v.plate, c.name, dec(p.cents / 100, 2), INTERVALS[e.interval].label,
-      e.spread ? 'ja' : 'nein', dec(e.qty, 2), e.qty ? c.unit : '', e.odo ?? '', e.qty ? (e.full ? 'ja' : 'nein') : '', e.note]]);
+      e.spread ? 'ja' : 'nein', dec(e.qty, 2), e.qty ? c.unit : '', e.odo ?? '', e.note]]);
   }
   rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-  const head = ['Datum', 'Fahrzeug', 'Kennzeichen', 'Kostenstelle', 'Betrag EUR', 'Rhythmus', 'Auf Monate verteilt', 'Menge', 'Einheit', 'Kilometerstand', 'Voll', 'Notiz'];
+  const head = ['Datum', 'Fahrzeug', 'Kennzeichen', 'Kostenstelle', 'Betrag EUR', 'Rhythmus', 'Auf Monate verteilt', 'Menge', 'Einheit', 'Kilometerstand', 'Notiz'];
   return '\ufeff' + [head, ...rows.map(r => r[1])].map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
 }

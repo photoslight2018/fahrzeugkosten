@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../calc.js';
 const T = '2026-06-15';
-const e = o => ({ id: 'e' + Math.random(), vehicleId: 'v', categoryId: 'insurance', date: '2026-01-01', cents: 60000, note: '', interval: 'once', spread: false, until: null, qty: null, odo: null, full: false, unitPrice: null, ...o });
+const e = o => ({ id: 'e' + Math.random(), vehicleId: 'v', categoryId: 'insurance', date: '2026-01-01', cents: 60000, note: '', interval: 'once', spread: false, until: null, qty: null, odo: null, unitPrice: null, ...o });
 const tot = (x, a, b, t = T) => c.totals([x], a, b, t).total;
 
 test('Jahreszahlung verteilt', () => {
@@ -36,31 +36,35 @@ test('Reihe summiert zur Gesamtsumme, auch in Jahren', () => {
   for (const [a, b] of [['2022-01-10', '2026-12-31'], ['2024-01-10', '2024-11-20']])
     assert.equal(c.series(list, a, b, T).reduce((s, x) => s + x.cents, 0), c.totals(list, a, b, T).total);
 });
-const f = (date, odo, qty, cents, full = true) => e({ categoryId: 'fuel', date, odo, qty, cents, full });
-test('Spritkosten je 100 km, Teiltankung zählt mit', () => {
-  const list = [f('2026-01-01', 1000, 50, 9000), f('2026-01-10', 1300, 10, 2000, false), f('2026-02-01', 2000, 60, 10000)];
-  const s = c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31');
-  assert.equal(s.km, 1000); assert.equal(s.per100, 1200); assert.ok(Math.abs(s.qtyPer100 - 7) < 1e-9);
-  assert.equal(c.energyStats({}, list.slice(0, 2), 'fuel', '2026-01-01', '2026-12-31').per100, null);
-  assert.equal(c.energyStats({}, list, 'fuel', '2026-01-01', '2026-01-31').per100, null);
-});
-test('Fehlende km-Stände werden nach Datum zwischen bekannten geschätzt', () => {
+const f = (date, odo, qty, cents) => e({ categoryId: 'fuel', date, odo, qty, cents });
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} statt ${b}`);
+test('Strecke wird nach getankter Menge auf die Tankungen verteilt', () => {
   const v = { startKm: 1000, startDate: '2026-01-01' };
-  const list = [f('2026-01-01', null, 50, 9000), f('2026-01-11', null, 30, 6000), f('2026-01-21', 3000, 60, 12000), f('2026-02-10', null, 40, 8000)];
-  const st = (...a) => c.energyStats(v, list, 'fuel', ...a);
-  assert.deepEqual([st('2026-01-01', '2026-01-15').km, st('2026-01-01', '2026-01-15').per100, st('2026-01-01', '2026-01-15').estimated], [1000, 600, true]);
-  assert.equal(st('2026-01-01', '2026-12-31').km, 2000);
-  assert.equal(st('2026-02-01', '2026-02-28').per100, null); // nach dem letzten bekannten Stand
-  list.push(e({ date: '2026-03-02', categoryId: 'service', odo: 5000 })); // auch andere Buchungen liefern Stände
-  assert.equal(st('2026-02-01', '2026-02-28').km, 1000);
+  const list = [f('2026-01-10', null, 20, 4000), f('2026-01-12', null, 50, 9000), f('2026-02-05', 2000, 30, 6000)];
+  const st = (a, b) => c.energyStats(v, list, 'fuel', a, b), all = st('2026-01-01', '2026-12-31');
+  near(all.km, 1000); near(all.qtyPer100, 10); near(all.per100, 1900);
+  const jan = st('2026-01-01', '2026-01-31');
+  near(jan.km, 700); near(jan.qtyPer100, 10); near(jan.per100, 13000 / 7); assert.equal(jan.provisional, false);
+  near(c.fillDistances(v, list, 'fuel').get(list[0].id).odo, 1200);
+  // nach dem letzten Stand: vorläufig mit zuletzt ermitteltem Verbrauch
+  list.push(f('2026-03-01', null, 40, 7200));
+  near(st('2026-03-01', '2026-03-31').km, 400); near(st('2026-03-01', '2026-03-31').per100, 1800);
+  assert.equal(st('2026-03-01', '2026-03-31').provisional, true);
+  // neuer Stand aus einer anderen Buchung ersetzt den vorläufigen Wert
+  list.push(e({ date: '2026-03-20', categoryId: 'service', odo: 2500 }));
+  near(st('2026-03-01', '2026-03-31').km, 500); assert.equal(st('2026-03-01', '2026-03-31').provisional, false);
 });
-test('Zwei Tankungen am selben Tag ohne km-Stand verlieren keine Menge', () => {
-  const list = [f('2026-01-01', 1000, 50, 1), f('2026-01-11', null, 20, 2000), f('2026-01-11', null, 10, 1000), f('2026-01-21', 2000, 40, 4000)];
-  const s = c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31');
-  assert.equal(s.km, 1000); assert.equal(s.qty, 70); assert.equal(s.cents, 7000);
+test('Zwischenstand ohne Tankung verkürzt die Strecke nicht', () => {
+  const list = [f('2026-01-01', 1000, 50, 1), e({ date: '2026-01-15', odo: 1500 }), f('2026-02-01', 2000, 60, 12000)];
+  near(c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31').per100, 1200);
+});
+test('Ohne zweiten km-Stand kein Wert', () => {
+  const list = [f('2026-01-01', 1000, 50, 1), f('2026-02-01', null, 60, 1)];
+  assert.equal(c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31').per100, null);
+  assert.equal(c.energyStats({}, [], 'fuel', '2026-01-01', '2026-12-31').per100, null);
 });
 test('Gesamtmenge zählt alle Tankungen im Zeitraum', () => {
-  const list = [f('2026-01-01', 1000, 50, 1), f('2026-01-10', null, 10.5, 1, false), f('2026-02-01', 2000, 60, 1), e({ date: '2026-01-05' })];
+  const list = [f('2026-01-01', 1000, 50, 1), f('2026-01-10', null, 10.5, 1), f('2026-02-01', 2000, 60, 1), e({ date: '2026-01-05' })];
   assert.deepEqual(c.energyAmount(list, 'fuel', '2026-01-01', '2026-01-31'), { qty: 60.5, count: 2 });
   assert.deepEqual(c.energyAmount(list, 'power', '2026-01-01', '2026-12-31'), { qty: 0, count: 0 });
 });
@@ -69,7 +73,9 @@ test('Kilometer und Kosten je km nur im bekannten Bereich', () => {
   const list = [f('2026-01-01', 1000, 50, 7777), f('2026-01-11', 2000, 50, 10000), e({ date: '2026-01-05', cents: 5000 }), e({ date: '2026-05-01', cents: 99999 })];
   const d = c.distance(v, list, '2026-01-01', '2026-12-31', T);
   assert.equal(d.km, 1000); assert.equal(d.centsPerKm, 15);
-  assert.equal(c.distance(v, list.slice(1), '2026-01-01', '2026-12-31', T).centsPerKm, null);
+  assert.equal(c.distance(v, list.slice(1), '2026-01-01', '2026-12-31', T).centsPerKm, 15); // Anfangsstand genügt
+  // Tankung nur am Ausgangspunkt: Spritverbrauch unbekannt, also kein Wert
+  assert.equal(c.distance(v, [list[0], e({ date: '2026-01-20', odo: 1500 })], '2026-01-01', '2026-12-31', T).centsPerKm, null);
   assert.equal(c.distance(v, list, '2026-01-02', '2026-01-06', T).km, 500);
   assert.equal(c.distance(v, list, '2026-02-01', '2026-02-28', T).km, 0);
 });
