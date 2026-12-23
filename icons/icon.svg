@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect x="0" y="0" width="512" height="512" fill="#0f5c4d"/>
+  <!-- Auto-Silhouette (Seitenansicht), mittig, innerhalb der mittleren 70 % -->
+  <path fill="#ffffff" d="M86 300 L86 270 Q86 250 106 245 L165 231 L205 177 Q215 165 235 165 L330 165 Q350 165 362 185 L392 231 L412 237 Q426 241 426 257 L426 300 Z"/>
+  <!-- Radkästen in Hintergrundfarbe -->
+  <circle cx="150" cy="300" r="54" fill="#0f5c4d"/>
+  <circle cx="362" cy="300" r="54" fill="#0f5c4d"/>
+  <!-- Räder -->
+  <circle cx="150" cy="300" r="42" fill="#ffffff"/>
+  <circle cx="362" cy="300" r="42" fill="#ffffff"/>
+  <!-- Fenster in Hintergrundfarbe -->
+  <path fill="#0f5c4d" d="M216 214 L240 175 L300 175 L318 200 L318 214 Z"/>
+</svg>
