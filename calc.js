@@ -180,6 +180,17 @@ export function energyAmount(entries, categoryId, from, to) {
   return { qty: list.reduce((s, e) => s + e.qty, 0), count: list.length };
 }
 
+// Stromkosten und Lademenge im Zeitraum, getrennt nach Supercharger und Zuhause.
+export function chargeSplit(entries, from, to) {
+  const r = { supercharger: { cents: 0, qty: 0, count: 0 }, home: { cents: 0, qty: 0, count: 0 } };
+  for (const e of entries) {
+    if (e.categoryId !== 'power' || e.date < from || e.date > to) continue;
+    const x = r[e.supercharger ? 'supercharger' : 'home'];
+    x.cents += e.cents; x.qty += e.qty ?? 0; x.count++;
+  }
+  return r;
+}
+
 export function readings(vehicle, entries) {
   const m = new Map();
   const add = (d, km) => { if (km != null) m.set(d, Math.max(km, m.get(d) ?? 0)); };
@@ -283,6 +294,7 @@ export function normalizeState(raw) {
       id: id(e.id), vehicleId: e.vehicleId, categoryId: e.categoryId, date: e.date, cents: e.cents, note: str(e.note),
       interval: Object.hasOwn(INTERVALS, e.interval) ? e.interval : 'once', spread: !!e.spread,
       until: isDate(e.until) ? e.until : null, qty: num(e.qty), odo: num(e.odo),
+      supercharger: e.categoryId === 'power' && e.supercharger === true,
       unitPrice: num(e.unitPrice), // € je l bzw. kWh, null = Gesamtbetrag eingegeben
     };
   });
@@ -304,10 +316,10 @@ export function toCsv(state, today = todayIso()) {
     const end = e.interval === 'once' ? e.date : today;
     for (const p of postings({ ...e, spread: false }, e.date, end, today)) rows.push([p.date, [
       deDate(p.date), v.name, v.plate, c.name, dec(p.cents / 100, 2), INTERVALS[e.interval].label,
-      e.spread ? 'ja' : 'nein', dec(e.qty, 2), e.qty ? c.unit : '', e.odo ?? e.odoCalc ?? '',
+      e.spread ? 'ja' : 'nein', dec(e.qty, 2), e.qty ? c.unit : '', c.id === 'power' ? (e.supercharger ? 'Supercharger' : 'Zuhause') : '', e.odo ?? e.odoCalc ?? '',
       e.odo != null ? 'eingetragen' : e.odoCalc == null ? '' : e.odoProvisional ? 'vorläufig' : 'berechnet', e.note]]);
   }
   rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-  const head = ['Datum', 'Fahrzeug', 'Kennzeichen', 'Kostenstelle', 'Betrag EUR', 'Rhythmus', 'Auf Monate verteilt', 'Menge', 'Einheit', 'Kilometerstand', 'km-Stand Art', 'Notiz'];
+  const head = ['Datum', 'Fahrzeug', 'Kennzeichen', 'Kostenstelle', 'Betrag EUR', 'Rhythmus', 'Auf Monate verteilt', 'Menge', 'Einheit', 'Ladeort', 'Kilometerstand', 'km-Stand Art', 'Notiz'];
   return '\ufeff' + [head, ...rows.map(r => r[1])].map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
 }

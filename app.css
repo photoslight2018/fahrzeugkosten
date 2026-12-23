@@ -102,3 +102,4 @@ dialog form { padding: 0 16px calc(env(safe-area-inset-bottom) + 32px); }
 #toast.on { opacity: 1; }
 .neutral .up, .neutral .down { color: inherit; }
 @media (max-width: 350px) { table { font-size: 13px; } .seg button { font-size: 13px; } }
+.split { padding-bottom: 14px; border-bottom: 1px solid var(--line); }

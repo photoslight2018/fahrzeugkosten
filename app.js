@@ -103,6 +103,12 @@ function amountFacts(v, list, p, small) {
       : `${a.count} ${power ? 'Ladung' : 'Tankung'}${a.count === 1 ? '' : 'en'}`}</small></dd></div>`;
   }).join('');
 }
+function splitFacts(list, p) {
+  const s = C.chargeSplit(list, p.from, p.to);
+  if (!s.supercharger.count && !s.home.count) return '';
+  const tile = (n, x) => `<div><dt>${n}</dt><dd>${eur(x.cents)}<small>${nf(2, 0).format(x.qty)} kWh${x.qty ? `<br>Ø ${nf(3).format(x.cents / 100 / x.qty)} €/kWh` : ''}</small></dd></div>`;
+  return `<dl class="facts split" aria-label="Stromkosten nach Ladeort">${tile('Supercharger', s.supercharger)}${tile('Zuhause', s.home)}</dl>`;
+}
 function viewHome() {
   const m = mkMonth(thisMonth()), y = mkYear(thisYear());
   const cards = state.vehicles.map(v => {
@@ -139,7 +145,7 @@ function overview(v, list) {
   const cats = state.categories.filter(c => t.byCat[c.id] != null || c.unit ? t.byCat[c.id] != null || energyCats(v).includes(c) : true)
     .map(c => [c, t.byCat[c.id] ?? 0]).sort((a, b) => b[1] - a[1]);
   const top = Math.max(1, ...cats.map(c => c[1]));
-  return `<div class="card"><span class="muted">Gesamtkosten ${periodName(p)}</span><div class="big">${eur(t.total)}</div>${futureNote(list, p)}
+  return `<div class="card"><span class="muted">Gesamtkosten ${periodName(p)}</span><div class="big">${eur(t.total)}</div>${splitFacts(list, p)}${futureNote(list, p)}
       <dl class="facts">${energyFacts(v, list, p.from, p.to, true).map(x => x.html).join('')}${amountFacts(v, list, p)}
       <div><dt>Gesamtkosten pro km</dt><dd>${d.centsPerKm == null ? '–' : ct(d.centsPerKm)}<small>${d.km ? `${km(d.km)}, ${deDate(d.from)} – ${deDate(d.to)}${d.provisional ? '<br>teils vorläufig' : ''}` : 'Keine km-Stände im Zeitraum'}</small></dd></div></dl></div>
     <h2>Kostenstellen</h2><div class="card">${cats.map(([c, x]) => `<button class="cat" data-act="cat" data-id="${esc(c.id)}"><span><span>${esc(c.name)}</span><span class="num">${eur(x)}${t.total ? ` <span class="muted">${nf(0).format(x / t.total * 100)} %</span>` : ''}</span></span>
@@ -171,7 +177,7 @@ function bookings(v, list) {
     if (e.qty) info.push(`${nf(2, 0).format(e.qty)} ${k.unit}`, `${nf(3).format(e.unitPrice ?? e.cents / 100 / e.qty)} €/${k.unit}`);
     if (e.odo != null) info.push(km(e.odo));
     else if (e.odoCalc != null) info.push(`${km(e.odoCalc)} (${e.odoProvisional ? 'vorläufig' : 'berechnet'})`);
-    return `<button class="row" data-act="entry" data-id="${esc(e.id)}"><span>${esc(k.name)}<span class="muted">${info.join(' · ')}</span>${e.note ? `<span class="muted">${esc(e.note)}</span>` : ''}</span><span class="num">${eur(c)}</span></button>`;
+    return `<button class="row" data-act="entry" data-id="${esc(e.id)}"><span>${esc(k.name)}${k.id === 'power' ? (e.supercharger ? ' · Supercharger' : ' · Zuhause') : ''}<span class="muted">${info.join(' · ')}</span>${e.note ? `<span class="muted">${esc(e.note)}</span>` : ''}</span><span class="num">${eur(c)}</span></button>`;
   };
   const block = l => `<div class="list">${l.sort((a, b) => desc(a[0], b[0])).map(row).join('')}</div>`;
   return `${cat ? `<button class="chip" data-act="cat" data-id="" aria-label="Filter ${esc(cat.name)} entfernen">${esc(cat.name)} ✕</button>` : ''}
@@ -328,6 +334,7 @@ function entryForm(vid, id) {
     <label class="field" data-energy>Preisangabe<select name="mode">${options([['total', 'Gesamtbetrag'], ['unit', 'Preis pro Einheit']], byUnit ? 'unit' : 'total')}</select></label>
     <div class="two"><div data-unit>${field('Preis', 'price', `value="${asInput(d.unitPrice, 3)}" inputmode="decimal"`)}</div><div data-total>${field('Betrag in €', 'amount', `value="${d.cents == null ? '' : asInput(d.cents / 100)}" inputmode="decimal" placeholder="0,00"`)}</div>${field('Datum', 'date', `type="date" value="${d.date}"`)}</div>
     <div data-energy>${field('Menge', 'qty', `value="${asInput(d.qty)}" inputmode="decimal"`)}<p class="muted field" data-calc aria-live="polite"></p></div>
+    <label class="check" data-charger><input type="checkbox" name="charger" ${d.supercharger ? 'checked' : ''}><span>Supercharger</span></label>
     <div data-once>${field('Kilometerstand (optional)', 'odo', `value="${asInput(d.odo, 0)}" inputmode="numeric" ${e?.odoCalc != null ? `placeholder="berechnet: ${nf(0).format(e.odoCalc)}"` : last != null ? `placeholder="zuletzt ${nf(0).format(last)}"` : ''}`)}<p class="muted field" data-energy>Leer lassen geht: Die Strecke wird dann aus der getankten Menge und den bekannten km-Ständen berechnet.</p></div>
     <div data-other><label class="field">Rhythmus<select name="interval">${options(Object.entries(C.INTERVALS).map(([k, x]) => [k, x.label]), d.interval)}</select></label></div>
     <div data-spread><label class="check"><input type="checkbox" name="spread" ${d.spread ? 'checked' : ''}><span>Gleichmäßig auf die Monate verteilen</span></label><p class="muted" data-hint></p></div>
@@ -346,7 +353,7 @@ function entryForm(vid, id) {
       const until = !once && f.until.value ? f.until.value : null;
       if (until && (!C.isDate(until) || until < f.date.value)) return 'Die letzte Zahlung darf nicht vor der ersten liegen.';
       const n = { id: e?.id ?? uid(), vehicleId: vid, categoryId: c.id, date: f.date.value, cents: Math.round((unit ? unitPrice * qty : amount) * 100), note: f.note.value.trim(),
-        interval, spread: C.INTERVALS[interval].months > 1 && f.spread.checked, until, qty, odo, unitPrice };
+        interval, spread: C.INTERVALS[interval].months > 1 && f.spread.checked, until, qty, odo, unitPrice, supercharger: c.id === 'power' && f.charger.checked };
       const x = C.odoConflict(v, entriesOf(vid), n);
       if (x) return `Der Kilometerstand passt nicht zu ${km(x.odo)} vom ${deDate(x.date)}.`;
       const ok = commit(s => { const i = s.entries.findIndex(y => y.id === n.id); i < 0 ? s.entries.push(n) : s.entries[i] = n; });
@@ -362,6 +369,7 @@ function entryForm(vid, id) {
   const sync = ev => {
     const c = category(f.cat.value), energy = !!c.unit, n = energy ? 0 : C.INTERVALS[f.interval.value].months;
     form.querySelectorAll('[data-energy]').forEach(x => x.hidden = !energy);
+    $('[data-charger]', form).hidden = c.id !== 'power';
     $('[data-once]', form).hidden = n > 0;
     $('[data-other]', form).hidden = energy; $('[data-recur]', form).hidden = !n; $('[data-spread]', form).hidden = n < 2;
     const unit = energy && f.mode.value === 'unit', qty = C.parseNumber(f.qty.value);

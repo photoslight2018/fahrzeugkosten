@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../calc.js';
 const T = '2026-06-15';
-const e = o => ({ id: 'e' + Math.random(), vehicleId: 'v', categoryId: 'insurance', date: '2026-01-01', cents: 60000, note: '', interval: 'once', spread: false, until: null, qty: null, odo: null, unitPrice: null, ...o });
+const e = o => ({ id: 'e' + Math.random(), vehicleId: 'v', categoryId: 'insurance', date: '2026-01-01', cents: 60000, note: '', interval: 'once', spread: false, until: null, qty: null, odo: null, unitPrice: null, supercharger: false, ...o });
 const tot = (x, a, b, t = T) => c.totals([x], a, b, t).total;
 
 test('Jahreszahlung verteilt', () => {
@@ -97,6 +97,15 @@ test('Echte Werte: Menge seit letztem km-Stand, Monate passen zusammen', () => {
   near(c.energyStats(v, list, 'power', '2026-01-01', '2026-12-31').per100, 26852 / 30.39);
   const s = c.storeOdos({ ...c.emptyState(), vehicles: [v], entries: list });
   assert.deepEqual(s.entries.map(x => x.odoCalc), [undefined, 83592, 83699, 83962, undefined]);
+});
+test('Aufteilung Supercharger und Zuhause ergibt die Stromkosten', () => {
+  const [v, list] = real(); list[2].supercharger = list[3].supercharger = true;
+  assert.deepEqual(c.chargeSplit(list, '2026-11-01', '2026-11-30'), { supercharger: { cents: 1170, qty: 30, count: 1 }, home: { cents: 11010, qty: 367, count: 1 } });
+  const y = c.chargeSplit(list, '2026-01-01', '2026-12-31');
+  assert.equal(y.supercharger.cents + y.home.cents, c.totals(list, '2026-01-01', '2026-12-31', T).total);
+  const s = c.normalizeState({ ...c.emptyState(), vehicles: [v], entries: list.map(({ supercharger, ...x }, i) => i === 2 ? { ...x, supercharger } : x) });
+  assert.deepEqual(s.entries.map(x => x.supercharger), [false, false, true, false, false]);   // alte Buchungen: Zuhause
+  assert.ok(c.toCsv(s, T.replace('06', '12')).includes(';kWh;Supercharger;'));
 });
 test('Monat ganz nach dem letzten km-Stand ist vorläufig', () => {
   const [v, list] = real(); list.push(e({ id: 'j', categoryId: 'power', date: '2027-01-31', qty: 100, cents: 3000 }));
