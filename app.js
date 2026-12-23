@@ -21,6 +21,7 @@ function load() {
 function commit(change) {
   const next = structuredClone(state);
   change(next);
+  C.storeOdos(next);
   try { localStorage.setItem(KEY, JSON.stringify(next)); }
   catch { toast('Speichern fehlgeschlagen. Der Speicher ist voll oder gesperrt.'); return false; }
   state = next;
@@ -35,7 +36,7 @@ const energyCats = v => state.categories.filter(c => c.unit && (v.drive === 'hyb
 const nf = (d, min = d) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: min, maximumFractionDigits: d });
 const eurF = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const eur = c => eurF.format(c / 100);
-const km = n => nf(0).format(n) + ' km';
+const km = n => nf(0).format(n) + '\u00a0km';
 const count = (n, w) => `${n} ${w}${n === 1 ? '' : 'en'}`;
 const deDate = d => d.split('-').reverse().join('.');
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -122,7 +123,8 @@ function viewVehicle(v) {
   const tab = (t, n) => `<button data-act="tab" data-t="${t}" aria-pressed="${ui.tab === t}">${n}</button>`;
   const list = entriesOf(v.id);
   app.innerHTML = `<a class="link back" href="#/">‹ Fahrzeuge</a>
-    <div class="bar"><div><h1>${esc(v.name)}</h1><span class="muted">${esc(v.plate)}</span></div><button class="link" data-act="vehicle" data-id="${esc(v.id)}">Bearbeiten</button></div>
+    <div class="bar"><div><h1>${esc(v.name)}</h1><span class="muted">${esc(v.plate)}</span>
+      <div class="muted">${v.startKm == null ? 'Anfangsstand fehlt, bitte unter „Bearbeiten“ eintragen' : `Anfangsstand am ${deDate(v.startDate)}: ${km(v.startKm)}`}</div></div><button class="link" data-act="vehicle" data-id="${esc(v.id)}">Bearbeiten</button></div>
     <div class="seg">${tab('overview', 'Kosten')}${tab('entries', 'Buchungen')}${tab('compare', 'Vergleich')}</div>
     ${ui.tab === 'compare' ? compare(v, list) : periodPicker('period', 'Zeitraum') + (ui.tab === 'entries' ? bookings(v, list) : overview(v, list))}
     <button class="btn fab" data-act="entry">Kosten eintragen</button>`;
@@ -154,7 +156,6 @@ function trend(list, p) {
 }
 
 function bookings(v, list) {
-  const dist = new Map(state.categories.filter(c => c.unit).flatMap(c => [...C.fillDistances(v, list, c.id)]));
   const p = ui.period, cat = category(ui.cat), src = cat ? list.filter(e => e.categoryId === cat.id) : list;
   const desc = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.odo ?? 0) - (a.odo ?? 0);
   const inP = [], planned = [];
@@ -168,13 +169,14 @@ function bookings(v, list) {
     if (e.interval !== 'once') info.push(`${eur(e.cents)} ${C.INTERVALS[e.interval].label.toLowerCase()}${e.spread ? ', verteilt' : ''}`);
     if (e.qty) info.push(`${nf(2, 0).format(e.qty)} ${k.unit}`, `${nf(3).format(e.unitPrice ?? e.cents / 100 / e.qty)} €/${k.unit}`);
     if (e.odo != null) info.push(km(e.odo));
-    else if (dist.has(e.id)) info.push('ca. ' + km(dist.get(e.id).odo));
+    else if (e.odoCalc != null) info.push(`${km(e.odoCalc)} (${e.odoProvisional ? 'vorläufig' : 'berechnet'})`);
     return `<button class="row" data-act="entry" data-id="${esc(e.id)}"><span>${esc(k.name)}<span class="muted">${info.join(' · ')}</span>${e.note ? `<span class="muted">${esc(e.note)}</span>` : ''}</span><span class="num">${eur(c)}</span></button>`;
   };
   const block = l => `<div class="list">${l.sort((a, b) => desc(a[0], b[0])).map(row).join('')}</div>`;
   return `${cat ? `<button class="chip" data-act="cat" data-id="" aria-label="Filter ${esc(cat.name)} entfernen">${esc(cat.name)} ✕</button>` : ''}
     ${inP.length ? `<p class="muted">Summe ${periodName(p)}: <strong class="num">${eur(inP.reduce((s, x) => s + x[1], 0))}</strong></p>${block(inP)}`
       : '<div class="card empty"><strong>Keine Buchungen in diesem Zeitraum</strong></div>'}
+    ${!cat && v.startKm != null && v.startDate >= p.from && v.startDate <= p.to ? `<div class="list"><button class="row" data-act="vehicle" data-id="${esc(v.id)}"><span>Anfangsstand<span class="muted">Anschaffung am ${deDate(v.startDate)}</span></span><span class="num">${km(v.startKm)}</span></button></div>` : ''}
     ${planned.length ? `<h2>Geplant</h2>${block(planned)}` : ''}`;
 }
 
@@ -272,7 +274,7 @@ function vehicleForm(id) {
     field('Name', 'name', `value="${esc(d.name)}" maxlength="60" placeholder="z. B. VW Golf"`) +
     field('Kennzeichen (optional)', 'plate', `value="${esc(d.plate)}" maxlength="20" autocapitalize="characters"`) +
     `<label class="field">Antrieb<select name="drive">${options([['fuel', 'Verbrenner (Liter)'], ['power', 'Elektro (kWh)'], ['hybrid', 'Plug-in-Hybrid (Liter und kWh)']], d.drive)}</select></label>
-    <div class="two">${field('Anfangs-km-Stand (optional)', 'km', `value="${asInput(d.startKm, 0)}" inputmode="numeric"`)}${field('abgelesen am', 'date', `type="date" value="${d.startDate}"`)}</div>`,
+    <div class="two">${field('Anfangs-km-Stand', 'km', `value="${asInput(d.startKm, 0)}" inputmode="numeric"`)}${field('Anschaffungstag', 'date', `type="date" value="${d.startDate}"`)}</div><p class="muted">Ab diesem Stand werden Verbrauch und fehlende km-Stände berechnet.</p>`,
     f => {
       const name = f.name.value.trim(), startKm = f.km.value.trim() ? C.parseNumber(f.km.value, 0) : null, startDate = f.date.value;
       if (!name) return 'Bitte einen Namen eingeben.';
@@ -325,7 +327,7 @@ function entryForm(vid, id) {
     <label class="field" data-energy>Preisangabe<select name="mode">${options([['total', 'Gesamtbetrag'], ['unit', 'Preis pro Einheit']], byUnit ? 'unit' : 'total')}</select></label>
     <div class="two"><div data-unit>${field('Preis', 'price', `value="${asInput(d.unitPrice, 3)}" inputmode="decimal"`)}</div><div data-total>${field('Betrag in €', 'amount', `value="${d.cents == null ? '' : asInput(d.cents / 100)}" inputmode="decimal" placeholder="0,00"`)}</div>${field('Datum', 'date', `type="date" value="${d.date}"`)}</div>
     <div data-energy>${field('Menge', 'qty', `value="${asInput(d.qty)}" inputmode="decimal"`)}<p class="muted field" data-calc aria-live="polite"></p></div>
-    <div data-once>${field('Kilometerstand (optional)', 'odo', `value="${asInput(d.odo, 0)}" inputmode="numeric" ${last != null ? `placeholder="zuletzt ${nf(0).format(last)}"` : ''}`)}<p class="muted field" data-energy>Leer lassen geht: Die Strecke wird dann aus der getankten Menge und den bekannten km-Ständen berechnet.</p></div>
+    <div data-once>${field('Kilometerstand (optional)', 'odo', `value="${asInput(d.odo, 0)}" inputmode="numeric" ${e?.odoCalc != null ? `placeholder="berechnet: ${nf(0).format(e.odoCalc)}"` : last != null ? `placeholder="zuletzt ${nf(0).format(last)}"` : ''}`)}<p class="muted field" data-energy>Leer lassen geht: Die Strecke wird dann aus der getankten Menge und den bekannten km-Ständen berechnet.</p></div>
     <div data-other><label class="field">Rhythmus<select name="interval">${options(Object.entries(C.INTERVALS).map(([k, x]) => [k, x.label]), d.interval)}</select></label></div>
     <div data-spread><label class="check"><input type="checkbox" name="spread" ${d.spread ? 'checked' : ''}><span>Gleichmäßig auf die Monate verteilen</span></label><p class="muted" data-hint></p></div>
     <div data-recur>${field('Letzte Zahlung (optional)', 'until', `type="date" value="${d.until ?? ''}"`)}<p class="muted">Weitere Zahlungen werden automatisch gebucht. Ändert sich der Betrag, trage hier das Datum der letzten alten Zahlung ein und lege eine neue Buchung an.</p></div>

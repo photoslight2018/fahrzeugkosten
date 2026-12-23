@@ -54,6 +54,22 @@ test('Strecke wird nach getankter Menge auf die Tankungen verteilt', () => {
   list.push(e({ date: '2026-03-20', categoryId: 'service', odo: 2500 }));
   near(st('2026-03-01', '2026-03-31').km, 500); assert.equal(st('2026-03-01', '2026-03-31').provisional, false);
 });
+test('Berechnete km-Stände werden gespeichert und bei neuem Stand nachgetragen', () => {
+  const s = c.emptyState();
+  s.vehicles.push({ id: 'v', name: 'E', drive: 'power', startKm: 1000, startDate: '2026-01-01' });
+  const p = (id, date, odo, qty) => e({ id, categoryId: 'power', date, odo, qty, cents: 1000 });
+  s.entries.push(p('a', '2026-01-01', null, 9), p('b', '2026-01-05', null, 20), p('c', '2026-01-09', null, 30));
+  const calc = () => c.storeOdos(s).entries.map(x => [x.odoCalc, x.odoProvisional]);
+  assert.deepEqual(calc(), [[1000, false], [undefined, undefined], [undefined, undefined]]);
+  s.entries.push(p('d', '2026-01-20', 1500, 50), p('e', '2026-01-25', null, 10));     // 500 km / 100 kWh = 5
+  assert.deepEqual(calc(), [[1000, false], [1100, false], [1250, false], [undefined, undefined], [1550, true]]);
+  s.entries.push(p('f', '2026-02-01', 1700, 30));                                      // 200 km / 40 kWh = 5
+  s.entries[4].qty = 20;                                                               // 200 km / 50 kWh = 4
+  assert.deepEqual(calc()[4], [1580, false]);
+  assert.equal(s.entries[3].odo, 1500);
+  assert.ok(c.toCsv(s, T).includes(';1100;berechnet;'));
+  assert.deepEqual(c.normalizeState(JSON.parse(JSON.stringify(s))).entries.map(x => x.odoCalc), s.entries.map(x => x.odoCalc));
+});
 test('Zwischenstand ohne Tankung verkürzt die Strecke nicht', () => {
   const list = [f('2026-01-01', 1000, 50, 1), e({ date: '2026-01-15', odo: 1500 }), f('2026-02-01', 2000, 60, 12000)];
   near(c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31').per100, 1200);

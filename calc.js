@@ -133,6 +133,27 @@ export function fillDistances(vehicle, entries, categoryId) {
   return out;
 }
 
+// Speichert bei jeder Tankung ohne eingetragenen km-Stand den berechneten (odoCalc).
+// Eingetragene Stände (odo) bleiben unverändert und sind allein die Rechengrundlage,
+// deshalb werden die berechneten nach jeder Änderung neu bestimmt.
+export function storeOdos(state) {
+  for (const e of state.entries) { delete e.odoCalc; delete e.odoProvisional; }
+  for (const v of state.vehicles) {
+    const list = state.entries.filter(e => e.vehicleId === v.id), first = readings(v, list)[0];
+    if (!first) continue;
+    for (const c of state.categories.filter(c => c.unit)) {
+      const dist = fillDistances(v, list, c.id);
+      for (const e of list) {
+        if (e.categoryId !== c.id || !(e.qty > 0) || e.odo != null) continue;
+        const d = dist.get(e.id);
+        if (d) { e.odoCalc = Math.round(d.odo); e.odoProvisional = d.provisional; }
+        else if (e.date === first.date) { e.odoCalc = first.odo; e.odoProvisional = false; }
+      }
+    }
+  }
+  return state;
+}
+
 export function energyStats(vehicle, entries, categoryId, from, to) {
   const dist = fillDistances(vehicle, entries, categoryId);
   const r = { km: 0, qty: 0, cents: 0, provisional: false, per100: null, qtyPer100: null };
@@ -227,7 +248,7 @@ export function normalizeState(raw) {
       unitPrice: num(e.unitPrice), // € je l bzw. kWh, null = Gesamtbetrag eingegeben
     };
   });
-  return { version: 1, vehicles, categories, entries, lastBackup: isDate(raw.lastBackup) ? raw.lastBackup : null };
+  return storeOdos({ version: 1, vehicles, categories, entries, lastBackup: isDate(raw.lastBackup) ? raw.lastBackup : null });
 }
 
 const dec = (n, d) => n == null ? '' : n.toFixed(d).replace('.', ',');
@@ -245,9 +266,10 @@ export function toCsv(state, today = todayIso()) {
     const end = e.interval === 'once' ? e.date : today;
     for (const p of postings({ ...e, spread: false }, e.date, end, today)) rows.push([p.date, [
       deDate(p.date), v.name, v.plate, c.name, dec(p.cents / 100, 2), INTERVALS[e.interval].label,
-      e.spread ? 'ja' : 'nein', dec(e.qty, 2), e.qty ? c.unit : '', e.odo ?? '', e.note]]);
+      e.spread ? 'ja' : 'nein', dec(e.qty, 2), e.qty ? c.unit : '', e.odo ?? e.odoCalc ?? '',
+      e.odo != null ? 'eingetragen' : e.odoCalc == null ? '' : e.odoProvisional ? 'vorläufig' : 'berechnet', e.note]]);
   }
   rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-  const head = ['Datum', 'Fahrzeug', 'Kennzeichen', 'Kostenstelle', 'Betrag EUR', 'Rhythmus', 'Auf Monate verteilt', 'Menge', 'Einheit', 'Kilometerstand', 'Notiz'];
+  const head = ['Datum', 'Fahrzeug', 'Kennzeichen', 'Kostenstelle', 'Betrag EUR', 'Rhythmus', 'Auf Monate verteilt', 'Menge', 'Einheit', 'Kilometerstand', 'km-Stand Art', 'Notiz'];
   return '\ufeff' + [head, ...rows.map(r => r[1])].map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
 }
