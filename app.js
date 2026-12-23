@@ -87,12 +87,12 @@ const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent);
 function installHint() {
   return isIos && !standalone() ? `<div class="card install"><strong>App installieren</strong><p>Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Gib deine Daten erst in der installierten App ein, denn Safari und die App speichern getrennt.</p></div>` : '';
 }
-function energyFacts(v, list, from, to) {
+function energyFacts(v, list, from, to, showKm) {
   return energyCats(v).map(c => {
     const s = C.energyStats(v, list, c.id, from, to);
     return { c, s, html: `<div><dt>${esc(c.name)}kosten pro 100 km</dt><dd>${s.per100 == null ? '–' : eur(s.per100)}<small>${s.per100 == null
       ? 'Zu wenig km-Stände oder Mengen'
-      : `${nf(1).format(s.qtyPer100)} ${c.unit}/100 km${s.provisional ? '<br>teils vorläufig' : ''}`}</small></dd></div>` };
+      : `${nf(1).format(s.qtyPer100)} ${c.unit}/100 km${s.provisional ? '<br>teils vorläufig' : ''}${showKm && s.byAmount ? `<br>Strecke nach Menge: ${km(s.km)}` : ''}`}</small></dd></div>` };
   });
 }
 function amountFacts(v, list, p, small) {
@@ -139,7 +139,7 @@ function overview(v, list) {
     .map(c => [c, t.byCat[c.id] ?? 0]).sort((a, b) => b[1] - a[1]);
   const top = Math.max(1, ...cats.map(c => c[1]));
   return `<div class="card"><span class="muted">Gesamtkosten ${periodName(p)}</span><div class="big">${eur(t.total)}</div>${futureNote(list, p)}
-      <dl class="facts">${energyFacts(v, list, p.from, p.to).map(x => x.html).join('')}${amountFacts(v, list, p)}
+      <dl class="facts">${energyFacts(v, list, p.from, p.to, true).map(x => x.html).join('')}${amountFacts(v, list, p)}
       <div><dt>Gesamtkosten pro km</dt><dd>${d.centsPerKm == null ? '–' : eur(d.centsPerKm)}<small>${d.km ? `${km(d.km)}, ${deDate(d.from)} – ${deDate(d.to)}` : 'Keine km-Stände im Zeitraum'}</small></dd></div></dl></div>
     <h2>Kostenstellen</h2><div class="card">${cats.map(([c, x]) => `<button class="cat" data-act="cat" data-id="${esc(c.id)}"><span><span>${esc(c.name)}</span><span class="num">${eur(x)}${t.total ? ` <span class="muted">${nf(0).format(x / t.total * 100)} %</span>` : ''}</span></span>
       <span class="track">${x ? `<i style="width:${x / top * 100}%"></i>` : ''}</span></button>`).join('')}</div>${trend(list, p)}`;

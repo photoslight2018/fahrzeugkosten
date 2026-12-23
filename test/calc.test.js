@@ -41,7 +41,7 @@ const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} statt ${b}`);
 test('Strecke wird nach getankter Menge auf die Tankungen verteilt', () => {
   const v = { startKm: 1000, startDate: '2026-01-01' };
   const list = [f('2026-01-10', null, 20, 4000), f('2026-01-12', null, 50, 9000), f('2026-02-05', 2000, 30, 6000)];
-  const st = (a, b) => c.energyStats(v, list, 'fuel', a, b), all = st('2026-01-01', '2026-12-31');
+  const st = (a, b) => c.fillStats(v, list, 'fuel', a, b), all = st('2026-01-01', '2026-12-31');
   near(all.km, 1000); near(all.qtyPer100, 10); near(all.per100, 1900);
   const jan = st('2026-01-01', '2026-01-31');
   near(jan.km, 700); near(jan.qtyPer100, 10); near(jan.per100, 13000 / 7); assert.equal(jan.provisional, false);
@@ -72,12 +72,25 @@ test('Berechnete km-Stände werden gespeichert und bei neuem Stand nachgetragen'
 });
 test('Zwischenstand ohne Tankung verkürzt die Strecke nicht', () => {
   const list = [f('2026-01-01', 1000, 50, 1), e({ date: '2026-01-15', odo: 1500 }), f('2026-02-01', 2000, 60, 12000)];
-  near(c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31').per100, 1200);
+  near(c.fillStats({}, list, 'fuel', '2026-01-01', '2026-12-31').per100, 1200);
 });
 test('Ohne zweiten km-Stand kein Wert', () => {
   const list = [f('2026-01-01', 1000, 50, 1), f('2026-02-01', null, 60, 1)];
-  assert.equal(c.energyStats({}, list, 'fuel', '2026-01-01', '2026-12-31').per100, null);
-  assert.equal(c.energyStats({}, [], 'fuel', '2026-01-01', '2026-12-31').per100, null);
+  assert.equal(c.fillStats({}, list, 'fuel', '2026-01-01', '2026-12-31').per100, null);
+  assert.equal(c.fillStats({}, [], 'fuel', '2026-01-01', '2026-12-31').per100, null);
+});
+test('Voller Monat: Werte passen zu angezeigten Kosten, Menge und km', () => {
+  const v = { startKm: 10000, startDate: '2026-10-01' }, p = (date, odo, qty, cents) => e({ categoryId: 'power', date, odo, qty, cents });
+  // 80 Tage, 4.586,67 km: November = 1.720 km
+  const list = [p('2026-10-20', null, 600, 18000), p('2026-11-10', null, 200, 6000), p('2026-11-25', null, 197, 6180), p('2026-12-20', 10000 + 80 * 1720 / 30, 608, 19000)];
+  const s = c.energyStats(v, list, 'power', '2026-11-01', '2026-11-30'), d = c.distance(v, list, '2026-11-01', '2026-11-30', '2026-12-23');
+  near(d.km, 1720); near(s.km, 1720); near(s.per100, 12180 / 17.2); near(s.qtyPer100, 397 / 17.2); near(d.centsPerKm, 12180 / 1720);
+  near(d.centsPerKm * 100, s.per100);
+  assert.ok(c.fillStats(v, list, 'power', '2026-11-01', '2026-11-30').qtyPer100 > 34.9); // so rechnete Version 7
+  // laufender Monat nur teilweise bekannt: Strecke nach Menge
+  assert.equal(c.energyStats(v, list, 'power', '2026-12-01', '2026-12-31').byAmount, true);
+  // Monat ohne Ladung hat keinen Verbrauchswert
+  assert.equal(c.energyStats(v, list.slice(3), 'power', '2026-11-01', '2026-11-30').per100, null);
 });
 test('Gesamtmenge zählt alle Tankungen im Zeitraum', () => {
   const list = [f('2026-01-01', 1000, 50, 1), f('2026-01-10', null, 10.5, 1), f('2026-02-01', 2000, 60, 1), e({ date: '2026-01-05' })];

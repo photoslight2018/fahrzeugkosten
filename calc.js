@@ -154,7 +154,8 @@ export function storeOdos(state) {
   return state;
 }
 
-export function energyStats(vehicle, entries, categoryId, from, to) {
+// Verbrauch der Tankungen im Zeitraum, Strecke nach getankter Menge zugeteilt.
+export function fillStats(vehicle, entries, categoryId, from, to) {
   const dist = fillDistances(vehicle, entries, categoryId);
   const r = { km: 0, qty: 0, cents: 0, provisional: false, per100: null, qtyPer100: null };
   for (const e of entries) {
@@ -189,25 +190,41 @@ function odoAt(list, date) {
   return a.odo + (b.odo - a.odo) * (dayNumber(date) - dayNumber(a.date)) / (dayNumber(b.date) - dayNumber(a.date));
 }
 
-// Gefahrene Kilometer im Zeitraum (zwischen Kilometerständen linear geschätzt).
-// Kosten je km: Energiekosten kommen aus den Verbrauchs-Abschnitten, sonst würde eine
-// ganze Tankfüllung auf wenige Kilometer umgelegt. Übrige Kosten zählen nur aus den
-// Tagen, für die Kilometer bekannt sind.
-export function distance(vehicle, entries, from, to, today) {
+// Gefahrene Kilometer im Zeitraum, zwischen den eingetragenen km-Ständen nach Datum geschätzt.
+// complete: Der ganze Zeitraum liegt zwischen eingetragenen km-Ständen.
+function driven(vehicle, entries, from, to) {
   const list = readings(vehicle, entries);
-  if (list.length < 2) return { km: 0, centsPerKm: null };
+  if (list.length < 2) return null;
   const a = max(addDays(from, -1), list[0].date), b = min(to, list.at(-1).date);
-  if (a >= b) return { km: 0, centsPerKm: null };
+  if (a >= b) return null;
   const km = odoAt(list, b) - odoAt(list, a);
-  if (km <= 0) return { km: 0, centsPerKm: null };
+  return km > 0 ? { km, complete: list[0].date <= from && b === to, from: max(from, addDays(a, 1)), to: b } : null;
+}
+
+// Ist die Strecke für den ganzen Zeitraum bekannt, gilt schlicht: Kosten bzw. Menge im
+// Zeitraum durch gefahrene km. Sonst (z. B. laufender Monat) würde eine ganze Ladung auf
+// wenige Kilometer umgelegt; dann zählt die nach Menge zugeteilte Strecke (byAmount).
+export function energyStats(vehicle, entries, categoryId, from, to) {
+  const d = driven(vehicle, entries, from, to);
+  if (!d?.complete) return { ...fillStats(vehicle, entries, categoryId, from, to), byAmount: true };
+  const list = entries.filter(e => e.categoryId === categoryId && e.qty > 0 && e.date >= from && e.date <= to);
+  const qty = list.reduce((s, e) => s + e.qty, 0), cents = sum(list);
+  return { km: d.km, qty, cents, provisional: false, byAmount: false,
+    per100: list.length ? cents / d.km * 100 : null, qtyPer100: list.length ? qty / d.km * 100 : null };
+}
+
+export function distance(vehicle, entries, from, to, today) {
+  const d = driven(vehicle, entries, from, to);
+  if (!d) return { km: 0, centsPerKm: null };
+  if (d.complete) return { ...d, centsPerKm: totals(entries, from, to, today).total / d.km };
   const energyIds = DEFAULT_CATEGORIES.filter(c => c.unit).map(c => c.id);
-  let centsPerKm = totals(entries.filter(e => !energyIds.includes(e.categoryId)), addDays(a, 1), b, today).total / km;
+  let centsPerKm = totals(entries.filter(e => !energyIds.includes(e.categoryId)), d.from, d.to, today).total / d.km;
   for (const id of energyIds) {
     if (!entries.some(e => e.categoryId === id)) continue;
-    const s = energyStats(vehicle, entries, id, from, to);
+    const s = fillStats(vehicle, entries, id, from, to);
     centsPerKm = s.per100 == null || centsPerKm == null ? null : centsPerKm + s.per100 / 100;
   }
-  return { km, centsPerKm, from: addDays(a, 1), to: b };
+  return { ...d, centsPerKm };
 }
 
 // Prüft, ob ein Kilometerstand zur zeitlichen Reihenfolge passt.
