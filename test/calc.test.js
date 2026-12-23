@@ -44,6 +44,11 @@ test('Spritkosten je 100 km, Teiltankung zählt mit', () => {
   assert.equal(c.energyStats(list.slice(0, 2), 'fuel', '2026-01-01', '2026-12-31').per100, null);
   assert.equal(c.energyStats(list, 'fuel', '2026-01-01', '2026-01-31').per100, null);
 });
+test('Gesamtmenge zählt alle Tankungen im Zeitraum', () => {
+  const list = [f('2026-01-01', 1000, 50, 1), f('2026-01-10', null, 10.5, 1, false), f('2026-02-01', 2000, 60, 1), e({ date: '2026-01-05' })];
+  assert.deepEqual(c.energyAmount(list, 'fuel', '2026-01-01', '2026-01-31'), { qty: 60.5, count: 2 });
+  assert.deepEqual(c.energyAmount(list, 'power', '2026-01-01', '2026-12-31'), { qty: 0, count: 0 });
+});
 test('Kilometer und Kosten je km nur im bekannten Bereich', () => {
   const v = { startKm: 1000, startDate: '2026-01-01' };
   const list = [f('2026-01-01', 1000, 50, 7777), f('2026-01-11', 2000, 50, 10000), e({ date: '2026-01-05', cents: 5000 }), e({ date: '2026-05-01', cents: 99999 })];

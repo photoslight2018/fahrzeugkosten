@@ -94,6 +94,13 @@ function energyFacts(v, list, from, to) {
       : `${nf(1).format(s.qtyPer100)} ${c.unit}/100 km`}</small></dd></div>` };
   });
 }
+function amountFacts(v, list, p, small) {
+  return energyCats(v).map(c => {
+    const a = C.energyAmount(list, c.id, p.from, p.to), power = c.id === 'power', q = n => `${nf(2, 0).format(n)} ${c.unit}`;
+    return `<div><dt>${power ? 'Geladen' : 'Getankt'} ${periodName(p)}</dt><dd>${q(a.qty)}<small>${small ? `${periodName(small)}: ${q(C.energyAmount(list, c.id, small.from, small.to).qty)}`
+      : `${a.count} ${power ? 'Ladung' : 'Tankung'}${a.count === 1 ? '' : 'en'}`}</small></dd></div>`;
+  }).join('');
+}
 function viewHome() {
   const m = mkMonth(thisMonth()), y = mkYear(thisYear());
   const cards = state.vehicles.map(v => {
@@ -102,7 +109,7 @@ function viewHome() {
       <span class="muted">${[esc(v.plate), odo == null ? '' : km(odo)].filter(Boolean).join(' · ')}</span>
       <dl class="facts"><div><dt>${periodName(m)}</dt><dd>${eur(C.totals(list, m.from, m.to).total)}</dd></div>
       <div><dt>Jahr ${periodName(y)}</dt><dd>${eur(C.totals(list, y.from, y.to).total)}</dd></div>
-      ${energyFacts(v, list, C.addDays(C.addMonths(now(), -12), 1), now()).map(x => x.html).join('')}</dl></a>`;
+      ${energyFacts(v, list, C.addDays(C.addMonths(now(), -12), 1), now()).map(x => x.html).join('')}${amountFacts(v, list, y, m)}</dl></a>`;
   }).join('');
   const any = state.vehicles.length;
   app.innerHTML = `<div class="bar"><h1>Fahrzeuge</h1><a class="link" href="#/settings">Einstellungen</a></div>${installHint()}
@@ -130,7 +137,7 @@ function overview(v, list) {
     .map(c => [c, t.byCat[c.id] ?? 0]).sort((a, b) => b[1] - a[1]);
   const top = Math.max(1, ...cats.map(c => c[1]));
   return `<div class="card"><span class="muted">Gesamtkosten ${periodName(p)}</span><div class="big">${eur(t.total)}</div>${futureNote(list, p)}
-      <dl class="facts">${energyFacts(v, list, p.from, p.to).map(x => x.html).join('')}
+      <dl class="facts">${energyFacts(v, list, p.from, p.to).map(x => x.html).join('')}${amountFacts(v, list, p)}
       <div><dt>Gesamtkosten pro km</dt><dd>${d.centsPerKm == null ? '–' : eur(d.centsPerKm)}<small>${d.km ? `${km(d.km)}, ${deDate(d.from)} – ${deDate(d.to)}` : 'Keine km-Stände im Zeitraum'}</small></dd></div></dl></div>
     <h2>Kostenstellen</h2><div class="card">${cats.map(([c, x]) => `<button class="cat" data-act="cat" data-id="${esc(c.id)}"><span><span>${esc(c.name)}</span><span class="num">${eur(x)}${t.total ? ` <span class="muted">${nf(0).format(x / t.total * 100)} %</span>` : ''}</span></span>
       <span class="track">${x ? `<i style="width:${x / top * 100}%"></i>` : ''}</span></button>`).join('')}</div>${trend(list, p)}`;

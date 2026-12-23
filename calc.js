@@ -126,6 +126,12 @@ export function energyStats(entries, categoryId, from, to) {
   return r;
 }
 
+// Gesamte getankte bzw. geladene Menge im Zeitraum, auch Teiltankungen.
+export function energyAmount(entries, categoryId, from, to) {
+  const list = entries.filter(e => e.categoryId === categoryId && e.qty > 0 && e.date >= from && e.date <= to);
+  return { qty: list.reduce((s, e) => s + e.qty, 0), count: list.length };
+}
+
 export function readings(vehicle, entries) {
   const m = new Map();
   const add = (d, km) => { if (km != null) m.set(d, Math.max(km, m.get(d) ?? 0)); };
