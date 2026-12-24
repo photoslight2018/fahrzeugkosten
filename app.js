@@ -115,15 +115,25 @@ function splitSmall(list, p) {
   const row = (n, x) => `<span><span>${n}</span><span class="num">${nf(2, 0).format(x.qty)} kWh</span><span class="num">${eur(x.cents)}</span></span>`;
   return `<div class="splitsmall"><span>Stromkosten ${periodName(p)}</span>${row('Supercharger', s.supercharger)}${row('Zuhause', s.home)}</div>`;
 }
+function lifeLines(v, list) {
+  const life = C.lifetime(v, list);
+  if (!life) return '';
+  const d = C.duration(life.since, now()), r = C.readings(v, list), driven = r.length ? r.at(-1).odo - r[0].odo : 0;
+  const part = (n, one, many) => n ? `${n}\u00a0${n === 1 ? one : many}` : '';
+  // Ab einem Jahr sind einzelne Tage unwichtig.
+  const time = d && ([part(d.years, 'Jahr', 'Jahre'), part(d.months, 'Monat', 'Monate'), d.years ? '' : part(d.days, 'Tag', 'Tage')].filter(Boolean).join(', ') || 'seit heute');
+  const line = (n, x) => `<span>${n}</span><span class="num">${x}</span>`;
+  return `<div class="life">${line(`Gesamtkosten seit ${deDate(life.since)}`, eur(life.cents))}${time ? line('Gesamtlaufzeit', time) : ''}${driven > 0 ? line('Gefahren', km(driven)) : ''}</div>`;
+}
 function viewHome() {
   const m = mkMonth(thisMonth()), y = mkYear(thisYear());
   const cards = state.vehicles.map(v => {
-    const list = entriesOf(v.id), odo = C.currentOdo(v, list), life = C.lifetime(v, list);
+    const list = entriesOf(v.id), odo = C.currentOdo(v, list);
     return `<a class="card vehicle" href="#/v/${esc(v.id)}"><h2>${esc(v.name)}</h2>
       <span class="muted">${[esc(v.plate), odo == null ? '' : km(odo)].filter(Boolean).join(' · ')}</span>
       <dl class="facts"><div><dt>${periodName(m)}</dt><dd>${eur(C.totals(list, m.from, m.to).total)}</dd></div>
       <div><dt>Jahr ${periodName(y)}</dt><dd>${eur(C.totals(list, y.from, y.to).total)}</dd></div>
-      ${energyFacts(v, list, C.addDays(C.addMonths(now(), -12), 1), now()).map(x => x.html).join('')}${amountFacts(v, list, y, m)}</dl>${splitSmall(list, y)}${life ? `<div class="life"><span>Gesamtkosten seit ${deDate(life.since)}</span><span class="num">${eur(life.cents)}</span></div>` : ''}</a>`;
+      ${energyFacts(v, list, C.addDays(C.addMonths(now(), -12), 1), now()).map(x => x.html).join('')}${amountFacts(v, list, y, m)}</dl>${splitSmall(list, y)}${lifeLines(v, list)}</a>`;
   }).join('');
   const any = state.vehicles.length;
   app.innerHTML = `<div class="bar"><h1>Fahrzeuge</h1><a class="link" href="#/settings">Einstellungen</a></div>${installHint()}

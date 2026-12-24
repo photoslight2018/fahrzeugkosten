@@ -96,6 +96,14 @@ export function totals(entries, from, to, today) {
   return { total, byCat };
 }
 
+// Zeitspanne in ganzen Jahren, Monaten und Resttagen.
+export function duration(from, to) {
+  if (from > to) return null;
+  let m = monthIndex(to) - monthIndex(from);
+  if (addMonths(from, m) > to) m--;
+  return { years: Math.floor(m / 12), months: m % 12, days: dayNumber(to) - dayNumber(addMonths(from, m)) };
+}
+
 // Gesamtkosten seit der Anschaffung bzw. der ersten Buchung bis zum laufenden Monat.
 export function lifetime(vehicle, entries, today = todayIso()) {
   if (!entries.length) return null;

@@ -104,6 +104,16 @@ test('Tanken mitten im Monat verzerrt die Monatswerte nicht', () => {
     near(c.energyStats(v, list, 'fuel', a, b).per100, 1000); near(c.distance(v, list, a, b, T).centsPerKm, 10);
   }
 });
+test('Laufzeit in Jahren, Monaten und Tagen', () => {
+  const d = (a, b) => Object.values(c.duration(a, b) ?? {});
+  assert.deepEqual(d('2026-10-01', '2026-12-24'), [0, 2, 23]);
+  assert.deepEqual(d('2026-10-01', '2027-10-01'), [1, 0, 0]);
+  assert.deepEqual(d('2026-01-31', '2026-02-28'), [0, 1, 0]);
+  assert.deepEqual(d('2026-01-31', '2026-03-30'), [0, 1, 30]);
+  assert.deepEqual(d('2024-02-29', '2026-03-01'), [2, 0, 1]);
+  assert.deepEqual(d('2026-12-24', '2026-12-24'), [0, 0, 0]);
+  assert.equal(c.duration('2026-12-25', '2026-12-24'), null);
+});
 test('Gesamtkosten seit Erfassung', () => {
   const [v, list] = real();
   assert.deepEqual(c.lifetime(v, list, '2026-12-24'), { since: '2026-10-01', cents: 33182 });
