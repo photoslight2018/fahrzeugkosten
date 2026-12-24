@@ -104,6 +104,13 @@ test('Tanken mitten im Monat verzerrt die Monatswerte nicht', () => {
     near(c.energyStats(v, list, 'fuel', a, b).per100, 1000); near(c.distance(v, list, a, b, T).centsPerKm, 10);
   }
 });
+test('Gesamtkosten seit Erfassung', () => {
+  const [v, list] = real();
+  assert.deepEqual(c.lifetime(v, list, '2026-12-24'), { since: '2026-10-01', cents: 33182 });
+  assert.deepEqual(c.lifetime(v, list, '2027-02-01'), { since: '2026-10-01', cents: 33182 });   // auch über den Jahreswechsel
+  assert.equal(c.lifetime(v, [...list, e({ date: '2026-09-15', cents: 1000 })], '2026-12-24').since, '2026-09-15');
+  assert.equal(c.lifetime(v, [], '2026-12-24'), null);
+});
 test('Aufteilung Supercharger und Zuhause ergibt die Stromkosten', () => {
   const [v, list] = real(); list[2].supercharger = list[3].supercharger = true;
   assert.deepEqual(c.chargeSplit(list, '2026-11-01', '2026-11-30'), { supercharger: { cents: 1170, qty: 30, count: 1 }, home: { cents: 11010, qty: 367, count: 1 } });

@@ -96,6 +96,13 @@ export function totals(entries, from, to, today) {
   return { total, byCat };
 }
 
+// Gesamtkosten seit der Anschaffung bzw. der ersten Buchung bis zum laufenden Monat.
+export function lifetime(vehicle, entries, today = todayIso()) {
+  if (!entries.length) return null;
+  const since = entries.reduce((d, e) => min(d, e.date), vehicle.startDate ?? entries[0].date);
+  return { since, cents: totals(entries, since, monthEnd(monthIndex(today)), today).total };
+}
+
 export function series(entries, from, to, today) {
   const a = monthIndex(from), b = monthIndex(to), months = new Array(b - a + 1).fill(0);
   for (const e of entries) for (const p of postings(e, from, to, today)) months[monthIndex(p.date) - a] += p.cents;

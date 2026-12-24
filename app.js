@@ -118,12 +118,12 @@ function splitSmall(list, p) {
 function viewHome() {
   const m = mkMonth(thisMonth()), y = mkYear(thisYear());
   const cards = state.vehicles.map(v => {
-    const list = entriesOf(v.id), odo = C.currentOdo(v, list);
+    const list = entriesOf(v.id), odo = C.currentOdo(v, list), life = C.lifetime(v, list);
     return `<a class="card vehicle" href="#/v/${esc(v.id)}"><h2>${esc(v.name)}</h2>
       <span class="muted">${[esc(v.plate), odo == null ? '' : km(odo)].filter(Boolean).join(' · ')}</span>
       <dl class="facts"><div><dt>${periodName(m)}</dt><dd>${eur(C.totals(list, m.from, m.to).total)}</dd></div>
       <div><dt>Jahr ${periodName(y)}</dt><dd>${eur(C.totals(list, y.from, y.to).total)}</dd></div>
-      ${energyFacts(v, list, C.addDays(C.addMonths(now(), -12), 1), now()).map(x => x.html).join('')}${amountFacts(v, list, y, m)}</dl>${splitSmall(list, y)}</a>`;
+      ${energyFacts(v, list, C.addDays(C.addMonths(now(), -12), 1), now()).map(x => x.html).join('')}${amountFacts(v, list, y, m)}</dl>${splitSmall(list, y)}${life ? `<div class="life"><span>Gesamtkosten seit ${deDate(life.since)}</span><span class="num">${eur(life.cents)}</span></div>` : ''}</a>`;
   }).join('');
   const any = state.vehicles.length;
   app.innerHTML = `<div class="bar"><h1>Fahrzeuge</h1><a class="link" href="#/settings">Einstellungen</a></div>${installHint()}

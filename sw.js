@@ -1,5 +1,5 @@
 // Bei jeder Änderung an den Dateien erhöhen, sonst behalten installierte Apps die alte Fassung.
-const VERSION = '12';
+const VERSION = '13';
 const PREFIX = 'fahrzeugkosten-';
 const CACHE = PREFIX + VERSION;
 const FILES = ['./', 'app.css', 'app.js', 'calc.js', 'manifest.webmanifest',
