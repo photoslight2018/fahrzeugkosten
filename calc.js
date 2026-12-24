@@ -223,32 +223,27 @@ function allReadings(vehicle, entries) {
 }
 
 // Gefahrene Kilometer im Zeitraum. Liegt eine Grenze zwischen zwei km-Ständen, wird nach Datum geschätzt.
-// complete: Der ganze Zeitraum liegt zwischen bekannten km-Ständen.
 function driven(vehicle, entries, from, to) {
   const { list, lastReal } = allReadings(vehicle, entries);
   if (list.length < 2) return null;
   const a = max(addDays(from, -1), list[0].date), b = min(to, list.at(-1).date);
   if (a >= b) return null;
   const km = odoAt(list, b) - odoAt(list, a);
-  return km > 0 ? { km, complete: list[0].date <= from && b === to, provisional: b > lastReal, from: max(from, addDays(a, 1)), to: b } : null;
+  return km > 0 ? { km, provisional: b > lastReal, from: max(from, addDays(a, 1)), to: b } : null;
 }
 
-// Ist die Strecke für den ganzen Zeitraum bekannt, gilt schlicht: Kosten bzw. Menge im
-// Zeitraum durch gefahrene km. Sonst (z. B. laufender Monat) würde eine ganze Ladung auf
-// wenige Kilometer umgelegt; dann zählt die nach Menge zugeteilte Strecke (byAmount).
+// Energiekosten immer über die nach Menge zugeteilte Strecke: Kosten geteilt durch Monats-km
+// wäre verzerrt, wenn mitten im Monat getankt wird. byAmount: Strecke weicht von den
+// gefahrenen km im Zeitraum ab und sollte deshalb mit angezeigt werden.
 export function energyStats(vehicle, entries, categoryId, from, to) {
-  const d = driven(vehicle, entries, from, to);
-  if (!d?.complete) return { ...fillStats(vehicle, entries, categoryId, from, to), byAmount: true };
-  const list = entries.filter(e => e.categoryId === categoryId && e.qty > 0 && e.date >= from && e.date <= to);
-  const qty = list.reduce((s, e) => s + e.qty, 0), cents = sum(list);
-  return { km: d.km, qty, cents, provisional: d.provisional, byAmount: false,
-    per100: list.length ? cents / d.km * 100 : null, qtyPer100: list.length ? qty / d.km * 100 : null };
+  const s = fillStats(vehicle, entries, categoryId, from, to);
+  return { ...s, byAmount: s.km > 0 && Math.abs(s.km - (driven(vehicle, entries, from, to)?.km ?? 0)) >= 1 };
 }
 
+// Kosten je km = Energiekosten je km + übrige Kosten geteilt durch gefahrene km.
 export function distance(vehicle, entries, from, to, today) {
   const d = driven(vehicle, entries, from, to);
   if (!d) return { km: 0, centsPerKm: null };
-  if (d.complete) return { ...d, centsPerKm: totals(entries, from, to, today).total / d.km };
   const energyIds = DEFAULT_CATEGORIES.filter(c => c.unit).map(c => c.id);
   let centsPerKm = totals(entries.filter(e => !energyIds.includes(e.categoryId)), d.from, d.to, today).total / d.km;
   for (const id of energyIds) {

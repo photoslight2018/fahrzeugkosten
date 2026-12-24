@@ -98,6 +98,12 @@ test('Echte Werte: Menge seit letztem km-Stand, Monate passen zusammen', () => {
   const s = c.storeOdos({ ...c.emptyState(), vehicles: [v], entries: list });
   assert.deepEqual(s.entries.map(x => x.odoCalc), [undefined, 83592, 83699, 83962, undefined]);
 });
+test('Tanken mitten im Monat verzerrt die Monatswerte nicht', () => {
+  const v = { startKm: 50000, startDate: '2026-01-01' }, list = [1, 2, 3].map(m => f(`2026-0${m}-05`, 50000 + m * 700, 45.5, 7000));
+  for (const [a, b] of [['2026-01-01', '2026-01-31'], ['2026-02-01', '2026-02-28'], ['2026-03-01', '2026-03-31']]) {
+    near(c.energyStats(v, list, 'fuel', a, b).per100, 1000); near(c.distance(v, list, a, b, T).centsPerKm, 10);
+  }
+});
 test('Aufteilung Supercharger und Zuhause ergibt die Stromkosten', () => {
   const [v, list] = real(); list[2].supercharger = list[3].supercharger = true;
   assert.deepEqual(c.chargeSplit(list, '2026-11-01', '2026-11-30'), { supercharger: { cents: 1170, qty: 30, count: 1 }, home: { cents: 11010, qty: 367, count: 1 } });

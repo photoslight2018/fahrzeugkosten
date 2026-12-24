@@ -98,7 +98,7 @@ function energyFacts(v, list, from, to, showKm) {
 }
 function amountFacts(v, list, p, small) {
   return energyCats(v).map(c => {
-    const a = C.energyAmount(list, c.id, p.from, p.to), power = c.id === 'power', q = n => `${nf(2, 0).format(n)} ${c.unit}`;
+    const a = C.energyAmount(list, c.id, p.from, p.to), power = c.id === 'power', q = n => `${nf(2, 0).format(n)}\u00a0${c.unit}`;
     return `<div><dt>${power ? 'Geladen' : 'Getankt'} ${periodName(p)}</dt><dd>${q(a.qty)}<small>${small ? `${periodName(small)}: ${q(C.energyAmount(list, c.id, small.from, small.to).qty)}`
       : `${a.count} ${power ? 'Ladung' : 'Tankung'}${a.count === 1 ? '' : 'en'}`}</small></dd></div>`;
   }).join('');
@@ -109,6 +109,12 @@ function splitFacts(list, p) {
   const tile = (n, x) => `<div><dt>${n}</dt><dd>${eur(x.cents)}<small>${nf(2, 0).format(x.qty)} kWh${x.qty ? `<br>Ø ${nf(3).format(x.cents / 100 / x.qty)} €/kWh` : ''}</small></dd></div>`;
   return `<dl class="facts split" aria-label="Stromkosten nach Ladeort">${tile('Supercharger', s.supercharger)}${tile('Zuhause', s.home)}</dl>`;
 }
+function splitSmall(list, p) {
+  const s = C.chargeSplit(list, p.from, p.to);
+  if (!s.supercharger.count && !s.home.count) return '';
+  const row = (n, x) => `<span><span>${n}</span><span class="num">${nf(2, 0).format(x.qty)} kWh</span><span class="num">${eur(x.cents)}</span></span>`;
+  return `<div class="splitsmall"><span>Stromkosten ${periodName(p)}</span>${row('Supercharger', s.supercharger)}${row('Zuhause', s.home)}</div>`;
+}
 function viewHome() {
   const m = mkMonth(thisMonth()), y = mkYear(thisYear());
   const cards = state.vehicles.map(v => {
@@ -117,7 +123,7 @@ function viewHome() {
       <span class="muted">${[esc(v.plate), odo == null ? '' : km(odo)].filter(Boolean).join(' · ')}</span>
       <dl class="facts"><div><dt>${periodName(m)}</dt><dd>${eur(C.totals(list, m.from, m.to).total)}</dd></div>
       <div><dt>Jahr ${periodName(y)}</dt><dd>${eur(C.totals(list, y.from, y.to).total)}</dd></div>
-      ${energyFacts(v, list, C.addDays(C.addMonths(now(), -12), 1), now()).map(x => x.html).join('')}${amountFacts(v, list, y, m)}</dl></a>`;
+      ${energyFacts(v, list, C.addDays(C.addMonths(now(), -12), 1), now()).map(x => x.html).join('')}${amountFacts(v, list, y, m)}</dl>${splitSmall(list, y)}</a>`;
   }).join('');
   const any = state.vehicles.length;
   app.innerHTML = `<div class="bar"><h1>Fahrzeuge</h1><a class="link" href="#/settings">Einstellungen</a></div>${installHint()}
@@ -149,17 +155,39 @@ function overview(v, list) {
       <dl class="facts">${energyFacts(v, list, p.from, p.to, true).map(x => x.html).join('')}${amountFacts(v, list, p)}
       <div><dt>Gesamtkosten pro km</dt><dd>${d.centsPerKm == null ? '–' : ct(d.centsPerKm)}<small>${d.km ? `${km(d.km)}, ${deDate(d.from)} – ${deDate(d.to)}${d.provisional ? '<br>teils vorläufig' : ''}` : 'Keine km-Stände im Zeitraum'}</small></dd></div></dl></div>
     <h2>Kostenstellen</h2><div class="card">${cats.map(([c, x]) => `<button class="cat" data-act="cat" data-id="${esc(c.id)}"><span><span>${esc(c.name)}</span><span class="num">${eur(x)}${t.total ? ` <span class="muted">${nf(0).format(x / t.total * 100)} %</span>` : ''}</span></span>
-      <span class="track">${x ? `<i style="width:${x / top * 100}%"></i>` : ''}</span></button>`).join('')}</div>${trend(list, p)}`;
+      <span class="track">${x ? `<i style="width:${x / top * 100}%"></i>` : ''}</span></button>`).join('')}</div>${trend(v, list, p)}`;
 }
-function trend(list, p) {
+// Balken: Gesamtkosten. Linie darüber: Energiekosten pro 100 km, mit eigenem Bereich und
+// eigener Skala über denselben Monaten, damit niemand € und €/100 km an einer Achse abliest.
+function trend(v, list, p) {
   const span = p.mode === 'month' ? { from: C.addMonths(p.from, -11), to: p.to } : p;
-  const data = C.series(list, span.from, span.to), top = Math.max(1, ...data.map(d => d.cents));
-  if (data.length < 2) return '';
+  const data = C.series(list, span.from, span.to), top = Math.max(1, ...data.map(d => d.cents)), n = data.length;
+  if (n < 2) return '';
+  const clip = k => [k.length === 4 ? `${k}-01-01` : `${k}-01`, k.length === 4 ? `${k}-12-31` : C.monthEnd(C.monthIndex(k))]
+    .map((d, i) => i ? (d > span.to ? span.to : d) : (d < span.from ? span.from : d));
+  const lines = energyCats(v).map(c => ({ c, name: `${c.name}kosten pro 100 km`, pts: data.map(d => C.energyStats(v, list, c.id, ...clip(d.key))) }))
+    .filter(l => l.pts.some(x => x.per100 != null));
   const sel = data.find(d => d.key === ui.bar) ?? (p.mode === 'month' ? data.at(-1) : null);
-  const every = Math.ceil(data.length / 12);
-  return `<h2>Kostenverlauf</h2><div class="card"><div aria-live="polite">${sel ? `${keyName(sel.key)}: <strong class="num">${eur(sel.cents)}</strong>` : '<span class="muted">Tippe auf einen Balken für den Betrag.</span>'}</div>
-    <div class="chart">${data.map((d, i) => `<button data-act="bar" data-k="${d.key}" aria-pressed="${sel ? sel.key === d.key : false}" aria-label="${keyName(d.key)}: ${eur(d.cents)}"><span class="plot">${d.cents ? `<i style="height:${Math.max(2, d.cents / top * 100)}%"></i>` : ''}</span><span class="tick">${i % every ? '' : d.key.length === 4 ? d.key.slice(data.length > 8 ? 2 : 0) : MONTHS[+d.key.slice(5) - 1].slice(0, data.length > 9 ? 1 : 3)}</span></button>`).join('')}</div>
-    <details><summary>Als Tabelle anzeigen</summary><table><tbody>${data.map(d => `<tr><td>${keyName(d.key)}</td><td>${eur(d.cents)}</td></tr>`).join('')}</tbody></table></details></div>`;
+  const rate = (i, sep) => lines.map(l => { const x = l.pts[i]; return x.per100 == null ? '' : `${sep}${lines.length > 1 ? esc(l.c.name) + ' ' : ''}${eur(x.per100)} pro 100 km${x.provisional ? ' (vorläufig)' : ''}`; }).join('');
+  const every = Math.ceil(n / 12);
+  return `<h2>Kostenverlauf</h2><div class="card"><div class="legend">${lines.map((l, i) => `<span><i class="lk l${i}"></i>${esc(l.name)}</span>`).join('')}<span><i class="key"></i>Gesamtkosten</span></div>
+    <div aria-live="polite">${sel ? `${keyName(sel.key)}: <strong class="num">${eur(sel.cents)}</strong><span class="muted rate">${rate(data.indexOf(sel), '<br>').replace('<br>', '')}</span>` : '<span class="muted">Tippe auf einen Monat für die Werte.</span>'}</div>
+    <div class="chart ${lines.length ? 'withline' : ''}">${lines.length ? linePlot(lines, n, data.indexOf(sel)) : ''}${data.map((d, i) => `<button data-act="bar" data-k="${d.key}" aria-pressed="${sel ? sel.key === d.key : false}" aria-label="${keyName(d.key)}: ${eur(d.cents)}${rate(i, ', ')}"><span class="plot">${d.cents ? `<i style="height:${Math.max(2, d.cents / top * 100)}%"></i>` : ''}</span><span class="tick">${i % every ? '' : d.key.length === 4 ? d.key.slice(n > 8 ? 2 : 0) : MONTHS[+d.key.slice(5) - 1].slice(0, n > 9 ? 1 : 3)}</span></button>`).join('')}</div>
+    <details><summary>Als Tabelle anzeigen</summary><table><thead><tr><th></th><th>Gesamtkosten</th>${lines.map(l => `<th>${esc(l.name)}</th>`).join('')}</tr></thead><tbody>${data.map((d, i) => `<tr><td>${keyName(d.key)}</td><td>${eur(d.cents)}</td>${lines.map(l => `<td>${l.pts[i].per100 == null ? '–' : eur(l.pts[i].per100)}</td>`).join('')}</tr>`).join('')}</tbody></table></details></div>`;
+}
+function linePlot(lines, n, selected) {
+  const all = lines.flatMap(l => l.pts.map(x => x.per100).filter(x => x != null));
+  const hi = Math.max(...all), lo = Math.min(...all), mid = (hi + lo) / 2;
+  const range = Math.max(hi - lo, hi * .25, 1);          // kleine Schwankungen nicht aufblasen
+  const x = i => (i + .5) / n * 100, y = z => 50 - (z - mid) / range * 50;
+  return `<div class="line" aria-hidden="true">${lines.map((l, k) => {
+    // Monate ohne Wert unterbrechen die Linie.
+    let path = '', pen = false;
+    l.pts.forEach((q, i) => { if (q.per100 == null) pen = false; else { path += `${pen ? 'L' : 'M'}${x(i).toFixed(2)} ${y(q.per100).toFixed(2)}`; pen = true; } });
+    const own = l.pts.map(q => q.per100), iMax = own.indexOf(hi), iMin = own.lastIndexOf(lo);
+    const label = i => lines.length > 1 ? '' : i === iMax ? `<b class="above">${eur(own[i])}</b>` : i === iMin ? `<b class="below">${eur(own[i])}</b>` : '';
+    return `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="l${k}" d="${path}"/></svg>${own.map((z, i) => z == null ? '' : `<span class="dot l${k} ${i === selected ? 'on' : ''}" style="left:${x(i)}%;top:${y(z)}%">${label(i)}</span>`).join('')}`;
+  }).join('')}</div>`;
 }
 
 function bookings(v, list) {
